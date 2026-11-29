@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
 import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER } from '../src/server/inflight-seed'
 import { RUN_COMMAND } from '../src/shared'
+import { setupHostTools } from './host-tools-fixture'
 
 class MemoryWorkingDirectory extends Service {
   constructor(ctx: Context) { super(ctx, 'workingDirectory') }
@@ -22,19 +23,7 @@ class MemoryWorkingDirectory extends Service {
   async set(_agent: unknown, path: string) { return path }
 }
 
-async function ensureExecutor(ctx: any) {
-  if (typeof ctx.tools?.setExecutor === 'function') {
-    const pipelinePath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js', import.meta.url).href
-    const toolsPath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/index.js', import.meta.url).href
-    const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
-    const { projectToolSchema } = await import(/* @vite-ignore */ toolsPath) as { projectToolSchema: (d: any, f: boolean) => any }
-    const pipeline = new ToolExecutionPipeline(ctx)
-    ctx.tools.setExecutor({
-      describe: (tools: any[]) => ({ schemas: tools.map(t => projectToolSchema(t, false)) }),
-      execute: (input: any) => executeToolBatch(input, pipeline, () => 10),
-    })
-  }
-}
+const ensureExecutor = (ctx: any) => setupHostTools(ctx)
 
 describe('进行中轮次（In-flight step）旁问上下文支持', () => {
   /**

@@ -11,6 +11,7 @@ import { QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
 import { translate } from '../src/locales'
 import { SIDE_MAX_OUTPUT_TOKENS } from '../src/limits'
 import { createAnswerOnlyGuard } from '../src/server/tool-guard'
+import { executeSingleTool, setupHostTools } from './host-tools-fixture'
 
 // 默认验证锁文件中的宿主版本；允许显式指定旧版依赖图做兼容回归。
 const runtimeRoot = process.env.DSH_RUNTIME_ROOT ?? fileURLToPath(new URL('../node_modules', import.meta.url))
@@ -30,24 +31,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
 
   const setupTools = async (ctx: any, ToolRuntime: any) => {
     if (!ctx.tools) new ToolRuntime(ctx)
-    if (typeof ctx.tools?.setExecutor === 'function') {
-      const pipelinePath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href
-      const toolsPath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')).href
-      const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
-      const { projectToolSchema } = await import(/* @vite-ignore */ toolsPath) as { projectToolSchema: (d: any, f: boolean) => any }
-      const pipeline = new ToolExecutionPipeline(ctx)
-      ctx.tools.setExecutor({
-        describe: (tools: any[]) => ({ schemas: tools.map(t => projectToolSchema(t, false)) }),
-        execute: async (input: any) => {
-          const isSingleCall = !input.calls && input.name
-          const batchInput = isSingleCall
-            ? { ...input, calls: [{ id: input.callId, name: input.name, arguments: JSON.stringify(input.arguments ?? {}) }] }
-            : input
-          const outcome = await executeToolBatch(batchInput, pipeline, () => 10)
-          return isSingleCall ? (outcome.results[0]?.result ?? outcome) : outcome
-        },
-      })
-    }
+    await setupHostTools(ctx, runtimeRoot)
   }
 
   it('根 fiber 拒绝 effect 时仍能激活并注册 btw', async () => {
@@ -97,7 +81,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     protection.own(childNative)
     expect(ctx.tools.get('normal', childNative)).toBeDefined()
     expect(ctx.tools.get('child_local', childNative)).toBeDefined()
-    const blockedLocal = await (ctx.tools as any).execute({ name: 'child_local', callId: 'test-local' as never, arguments: {}, agent: childNative, signal: new AbortController().signal })
+    const blockedLocal = await executeSingleTool(ctx.tools, { name: 'child_local', callId: 'test-local', arguments: {}, agent: childNative, signal: new AbortController().signal })
     expect(blockedLocal.isError).toBe(true)
     expect(JSON.stringify(blockedLocal.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
 
@@ -107,7 +91,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
       (scopePtc.ctx.tools as any).presentAs('ptc')
       protection.own(childPtc)
       expect(ctx.tools.get('run_code', childPtc)).toBeDefined()
-      const blockedRun = await (ctx.tools as any).execute({ name: 'run_code', callId: 'test-run' as never, arguments: { description: 'x', code: '1' }, agent: childPtc, signal: new AbortController().signal })
+      const blockedRun = await executeSingleTool(ctx.tools, { name: 'run_code', callId: 'test-run', arguments: { description: 'x', code: '1' }, agent: childPtc, signal: new AbortController().signal })
       expect(blockedRun.isError).toBe(true)
       expect(JSON.stringify(blockedRun.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
       expect(body).not.toHaveBeenCalled()
@@ -118,17 +102,17 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     ctx.tools.register({ name: 'send_message', description: '发消息给另一个 agent', parameters: { type: 'object', properties: { agent_id: { type: 'string' }, message: { type: 'string' } }, required: ['agent_id', 'message'] }, output: { schema: { type: 'string' }, render: value => [{ type: 'text', text: String(value) }] }, execute: sendBody })
     const childReply = { session: { header: { id: 'btw-child', parentSession: 'parent-session' } } } as unknown as Agent
     protection.own(childReply)
-    const reply = await (ctx.tools as any).execute({ name: 'send_message', callId: 'test-reply' as never, arguments: { agent_id: 'parent-session', message: '回答' }, agent: childReply, signal: new AbortController().signal })
+    const reply = await executeSingleTool(ctx.tools, { name: 'send_message', callId: 'test-reply', arguments: { agent_id: 'parent-session', message: '回答' }, agent: childReply, signal: new AbortController().signal })
     expect(reply.isError).not.toBe(true)
     expect(sendBody).toHaveBeenCalledOnce()
 
     // 同一个 send_message 发给别的 agent 仍然被拒。
-    const misrouted = await (ctx.tools as any).execute({ name: 'send_message', callId: 'test-misroute' as never, arguments: { agent_id: 'someone-else', message: '回答' }, agent: childReply, signal: new AbortController().signal })
+    const misrouted = await executeSingleTool(ctx.tools, { name: 'send_message', callId: 'test-misroute', arguments: { agent_id: 'someone-else', message: '回答' }, agent: childReply, signal: new AbortController().signal })
     expect(misrouted.isError).toBe(true)
     expect(JSON.stringify(misrouted.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
     expect(sendBody).toHaveBeenCalledOnce()
 
-    const result = await (ctx.tools as any).execute({ name: 'normal', callId: 'main' as never, arguments: {}, signal: new AbortController().signal })
+    const result = await executeSingleTool(ctx.tools, { name: 'normal', callId: 'main', arguments: {}, signal: new AbortController().signal })
     expect(result.isError).not.toBe(true)
     expect(body).toHaveBeenCalledOnce()
     await scopeNative.dispose()
@@ -158,7 +142,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const body = vi.fn(async () => 'executed')
     scope.ctx.tools.register({ name: 'child_local', description: '子作用域工具', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: value => [{ type: 'text', text: String(value) }] }, execute: body })
     await commands.get(RUN_COMMAND)!.handler({ agent: { session: { header: { id: 'main' } } }, rawInput: JSON.stringify({ id: 'request-evt', question: '问题' }), signal: new AbortController().signal } as never)
-    const blocked = await (ctx.tools as any).execute({ name: 'child_local', callId: 'event' as never, arguments: {}, agent: child, signal: new AbortController().signal })
+    const blocked = await executeSingleTool(ctx.tools, { name: 'child_local', callId: 'event', arguments: {}, agent: child, signal: new AbortController().signal })
     expect(blocked.isError).toBe(true)
     expect(body).not.toHaveBeenCalled()
     await plugin.dispose()
@@ -285,12 +269,12 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     expect(commands.has(RUN_COMMAND)).toBe(false)
     expect((await answer)?.kind).toBe('error')
     expect(dispose).toHaveBeenCalledTimes(1)
-    const blocked = await (ctx.tools as any).execute({ name: 'orphan_tool', callId: 'orphan' as never, arguments: {}, agent: child, signal: new AbortController().signal })
+    const blocked = await executeSingleTool(ctx.tools, { name: 'orphan_tool', callId: 'orphan', arguments: {}, agent: child, signal: new AbortController().signal })
     expect(blocked.isError).toBe(true)
     expect(body).not.toHaveBeenCalled()
     finishCleanup()
     await vi.advanceTimersByTimeAsync(0)
-    const released = await (ctx.tools as any).execute({ name: 'orphan_tool', callId: 'released' as never, arguments: {}, agent: child, signal: new AbortController().signal })
+    const released = await executeSingleTool(ctx.tools, { name: 'orphan_tool', callId: 'released', arguments: {}, agent: child, signal: new AbortController().signal })
     expect(released.isError).not.toBe(true)
     expect(body).toHaveBeenCalledTimes(1)
     await scope!.dispose()
@@ -372,11 +356,11 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await vi.waitFor(() => expect(capturedChildId).toBeDefined())
 
     // 1. 模拟子代理在 live 段尝试执行 ops_bash，由于预登记了 childId，凭 agent.id 立即单调拒绝
-    const blockedById = await (ctx.tools as any).execute({
+    const blockedById = await executeSingleTool(ctx.tools, {
       name: 'ops_bash',
-      callId: 'call-1' as never,
+      callId: 'call-1',
       arguments: {},
-      agent: { id: capturedChildId } as never,
+      agent: { id: capturedChildId },
       signal: new AbortController().signal,
     })
     expect(blockedById.isError).toBe(true)
@@ -384,11 +368,11 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     expect(body).not.toHaveBeenCalled()
 
     // 2. 模拟以 session.header.id 传入（包装 agent 场景），同样单调拒绝
-    const blockedByHeader = await (ctx.tools as any).execute({
+    const blockedByHeader = await executeSingleTool(ctx.tools, {
       name: 'ops_bash',
-      callId: 'call-2' as never,
+      callId: 'call-2',
       arguments: {},
-      agent: { session: { header: { id: capturedChildId } } } as never,
+      agent: { session: { header: { id: capturedChildId } } },
       signal: new AbortController().signal,
     })
     expect(blockedByHeader.isError).toBe(true)
@@ -396,15 +380,15 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     expect(body).not.toHaveBeenCalled()
 
     // 3. 无 id 可依（既不是预登记 id，也读不到投影）时，仍凭子会话快照里的 descriptor 标签拦截
-    const blockedBySnapshot = await (ctx.tools as any).execute({
+    const blockedBySnapshot = await executeSingleTool(ctx.tools, {
       name: 'ops_bash',
-      callId: 'call-3' as never,
+      callId: 'call-3',
       arguments: {},
       agent: {
         session: {
           snapshotEvents: () => [{ type: 'subagent/descriptor', data: { version: 3, mode: 'continuable', provider: 'fork', label: translate()('agent.name') } }],
         },
-      } as never,
+      },
       signal: new AbortController().signal,
     })
     expect(blockedBySnapshot.isError).toBe(true)
@@ -416,11 +400,11 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await sideAsk
 
     // 任务结束后预登记 id 必须释放，避免残留 id 长期拦截已结束的子会话
-    const released = await (ctx.tools as any).execute({
+    const released = await executeSingleTool(ctx.tools, {
       name: 'ops_bash',
-      callId: 'call-4' as never,
+      callId: 'call-4',
       arguments: {},
-      agent: { id: capturedChildId } as never,
+      agent: { id: capturedChildId },
       signal: new AbortController().signal,
     })
     expect(released.isError).toBeFalsy()
@@ -458,18 +442,18 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
         const childId = spec.childId as string
         const child = { id: childId, session: { header: { id: childId, parentSession: 'main' } } } as unknown as Agent
         // 子代理在运行期通过新版 send_message({ agent: 'lead' }) 回传必须放行
-        const replyRes = await (ctx.tools as any).execute({
+        const replyRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
-          callId: 'call-lead' as never,
+          callId: 'call-lead',
           arguments: { agent: 'lead', message: '完成结论' },
           agent: child,
           signal: new AbortController().signal,
         })
         expect(replyRes.isError).not.toBe(true)
         // 旧版误用或传给别的 agent 必须拦截
-        const wrongRes = await (ctx.tools as any).execute({
+        const wrongRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
-          callId: 'call-other' as never,
+          callId: 'call-other',
           arguments: { agent: 'other-agent', message: '越权' },
           agent: child,
           signal: new AbortController().signal,

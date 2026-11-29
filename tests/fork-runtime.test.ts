@@ -13,6 +13,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
 import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
+import { setupHostTools } from './host-tools-fixture'
 
 // 仅模型输出可控；AgentLoop、fork、命令、工具限制和生命周期均使用真实宿主。
 class AnswerAdapter extends LlmAdapter {
@@ -50,17 +51,7 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
   try {
     new MemoryWorkingDirectory(ctx)
     for (const service of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
-    if (typeof (ctx as any).tools?.setExecutor === 'function') {
-      const pipelinePath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js', import.meta.url).href
-      const toolsPath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/index.js', import.meta.url).href
-      const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
-      const { projectToolSchema } = await import(/* @vite-ignore */ toolsPath) as { projectToolSchema: (d: any, f: boolean) => any }
-      const pipeline = new ToolExecutionPipeline(ctx)
-      ;(ctx as any).tools.setExecutor({
-        describe: (tools: any[]) => ({ schemas: tools.map(t => projectToolSchema(t, false)) }),
-        execute: (input: any) => executeToolBatch(input, pipeline, () => 10),
-      })
-    }
+    await setupHostTools(ctx as any)
     await ctx.plugin(AgentLoop, { agents: [] }).await()
     await ctx.plugin(SubagentRuntime).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()
@@ -111,17 +102,7 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
   try {
     new MemoryWorkingDirectory(ctx)
     for (const service of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
-    if (typeof (ctx as any).tools?.setExecutor === 'function') {
-      const pipelinePath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js', import.meta.url).href
-      const toolsPath = new URL('../node_modules/@deepseek-ai/dsh-tools/lib/index.js', import.meta.url).href
-      const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
-      const { projectToolSchema } = await import(/* @vite-ignore */ toolsPath) as { projectToolSchema: (d: any, f: boolean) => any }
-      const pipeline = new ToolExecutionPipeline(ctx)
-      ;(ctx as any).tools.setExecutor({
-        describe: (tools: any[]) => ({ schemas: tools.map(t => projectToolSchema(t, false)) }),
-        execute: (input: any) => executeToolBatch(input, pipeline, () => 10),
-      })
-    }
+    await setupHostTools(ctx as any)
     await ctx.plugin(AgentLoop, { agents: [] }).await()
     await ctx.plugin(SubagentRuntime).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()

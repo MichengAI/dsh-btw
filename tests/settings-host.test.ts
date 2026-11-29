@@ -7,6 +7,7 @@ import type { ToolRuntime as RuntimeType } from '@deepseek-ai/dsh-tools'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { apply } from '../src/index'
 import { RUN_COMMAND } from '../src/shared'
+import { executeSingleTool, setupHostTools } from './host-tools-fixture'
 
 /**
  * 设置项的真实宿主接线回归：证明「配置真的走到了执行期与提示词」，
@@ -33,25 +34,7 @@ const load = async () => {
 
 const setupTools = async (ctx: ContextType, ToolRuntime: typeof RuntimeType) => {
   if (!ctx.tools) new ToolRuntime(ctx)
-  const anyTools = ctx.tools as unknown as { setExecutor?: (executor: unknown) => void }
-  if (typeof anyTools?.setExecutor === 'function') {
-    const pipelinePath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href
-    const toolsPath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')).href
-    const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
-    const { projectToolSchema } = await import(/* @vite-ignore */ toolsPath) as { projectToolSchema: (d: unknown, f: boolean) => unknown }
-    const pipeline = new ToolExecutionPipeline(ctx)
-    anyTools.setExecutor({
-      describe: (tools: unknown[]) => ({ schemas: tools.map(t => projectToolSchema(t, false)) }),
-      execute: async (input: { calls?: unknown[]; name?: string; callId?: string; arguments?: unknown }) => {
-        const isSingleCall = !input.calls && input.name
-        const batchInput = isSingleCall
-          ? { ...input, calls: [{ id: input.callId, name: input.name, arguments: JSON.stringify(input.arguments ?? {}) }] }
-          : input
-        const outcome = await executeToolBatch(batchInput, pipeline, () => 10)
-        return isSingleCall ? (outcome.results[0]?.result ?? outcome) : outcome
-      },
-    })
-  }
+  await setupHostTools(ctx, runtimeRoot)
 }
 
 interface Probe {
@@ -95,11 +78,11 @@ const harness = async (config: unknown, probes: readonly Probe[]): Promise<Harne
   const prompts: string[] = []
   const calls: CallResult[] = []
   const run = async (probe: Probe, agent?: object) => {
-    const outcome = await (ctx.tools as any).execute({
+    const outcome = await executeSingleTool(ctx.tools, {
       name: probe.name,
-      callId: `call-${calls.length + 1}` as never,
-      arguments: (probe.args ?? {}) as never,
-      ...(agent === undefined ? {} : { agent: agent as never }),
+      callId: `call-${calls.length + 1}`,
+      arguments: probe.args ?? {},
+      ...(agent === undefined ? {} : { agent }),
       signal: new AbortController().signal,
     })
     calls.push({ name: probe.name, when: probe.when, isError: outcome.isError, content: JSON.stringify(outcome.content) })
