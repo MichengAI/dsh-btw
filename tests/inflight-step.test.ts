@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
-import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER } from '../src/server/inflight-seed'
+import { buildSideAskSeed } from '../src/server/inflight-seed'
 import { RUN_COMMAND } from '../src/shared'
 import { setupHostTools } from './host-tools-fixture'
 

@@ -14,10 +14,18 @@ type LegacyTools = {
 export async function setupHostTools(
   ctx: { tools?: unknown },
   runtimeRoot = fileURLToPath(new URL('../node_modules', import.meta.url)),
-): Promise<void> {
+): Promise<(() => void) | void> {
   const tools = ctx.tools as LegacyTools | undefined
-  if (!tools) return
+  if (!tools) {
+    throw new Error('setupHostTools: ctx.tools is missing')
+  }
   const pipelinePath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href
+  if (typeof tools.setRoot === 'function') {
+    const { NativeToolRegistry } = await import(/* @vite-ignore */ pipelinePath) as {
+      NativeToolRegistry: new (label?: string) => unknown
+    }
+    return tools.setRoot(new NativeToolRegistry())
+  }
   if (typeof tools.setExecutor === 'function') {
     const toolsPath = pathToFileURL(join(runtimeRoot, '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')).href
     const { ToolExecutionPipeline, executeToolBatch } = await import(/* @vite-ignore */ pipelinePath)
@@ -31,16 +39,11 @@ export async function setupHostTools(
     })
     return
   }
-  if (typeof tools.setRoot === 'function') {
-    const { NativeToolRegistry } = await import(/* @vite-ignore */ pipelinePath) as {
-      NativeToolRegistry: new (label?: string) => unknown
-    }
-    tools.setRoot(new NativeToolRegistry())
-  }
+  throw new Error('setupHostTools: unsupported ToolRuntime API (expected setRoot or setExecutor)')
 }
 
 /**
- * 以 `ToolBatchInput` 批量格式调用单条工具并解包结果，兼容新老版本 `ToolsService.execute`。
+ * 以 `ToolBatchInput` 批量格式调用单条工具并解包结果，兼容 `0.2.2-rc.1` 至 `0.2.3-alpha.3+` 的 `ToolsService.execute`。
  */
 export async function executeSingleTool(
   tools: unknown,
@@ -68,5 +71,9 @@ export async function executeSingleTool(
     ...(input.agent === undefined ? {} : { agent: input.agent }),
     signal: input.signal,
   })
-  return outcome?.results?.[0]?.result ?? (outcome as { isError?: boolean; content?: unknown })
+  const first = outcome?.results?.[0]
+  if (!first) {
+    throw new Error(`executeSingleTool: missing batch result for ${input.name}`)
+  }
+  return first.result
 }
