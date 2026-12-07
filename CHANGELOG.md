@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.5] - 2026-12-07
+
+- **Verified compatibility with DeepSeek Harness 0.2.3-alpha.4**: Confirms seamless support across DeepSeek Harness `0.2.2-rc.1` through `0.2.3-alpha.4`, keeping `/btw` side questions, text-selection quoting, and settings configuration working reliably on the latest host.
+- **Updated compatibility documentation**: Refreshes the verified host support matrix in the README across all supported languages.
+
 ## [1.4.4] - 2026-11-29
 
 - **Verified compatibility with DeepSeek Harness 0.2.3-alpha.3**: Confirms seamless support across DeepSeek Harness `0.2.2-rc.1` through `0.2.3-alpha.3`, keeping `/btw` side questions, text-selection quoting, and settings configuration working reliably on the latest host.
