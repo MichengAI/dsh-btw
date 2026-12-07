@@ -4,7 +4,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LlmRuntime, { createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as Fork from '@deepseek-ai/dsh-subagent-fork-in-process'
@@ -13,7 +13,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
 import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
-import { setupHostTools } from './host-tools-fixture'
+import { setupHostSession, setupHostTools } from './host-tools-fixture'
 
 // 仅模型输出可控；AgentLoop、fork、命令、工具限制和生命周期均使用真实宿主。
 class AnswerAdapter extends LlmAdapter {
@@ -50,7 +50,8 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
   const ctx = new Context()
   try {
     new MemoryWorkingDirectory(ctx)
-    for (const service of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
+    await setupHostSession(ctx as any)
+    for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
     await setupHostTools(ctx as any)
     await ctx.plugin(AgentLoop, { agents: [] }).await()
     await ctx.plugin(SubagentRuntime).await()
@@ -101,7 +102,8 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
   const ctx = new Context()
   try {
     new MemoryWorkingDirectory(ctx)
-    for (const service of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
+    await setupHostSession(ctx as any)
+    for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
     await setupHostTools(ctx as any)
     await ctx.plugin(AgentLoop, { agents: [] }).await()
     await ctx.plugin(SubagentRuntime).await()

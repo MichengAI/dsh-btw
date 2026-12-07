@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
-const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3']
+const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4']
 const versions = process.argv.slice(2)
 if (!versions.length) versions.push(...defaultTestedHosts)
 if (!process.env.npm_execpath) throw new Error('请通过 npm run test:compat 执行')
@@ -30,18 +30,24 @@ for (const version of versions) {
       .filter(([name]) => !name.startsWith('@deepseek-ai/dsh-') && name !== '@deepseek-ai/cordis')
       .map(([name, range]) => [name, lock.packages[`node_modules/${name}`]?.version ?? range]))
     // 内部辅助包由各版依赖图决定，不在这里钉死。
-    const internal = new Set(['error', 'api-session-controller', 'subagent-in-process-driver', 'subagent-spawn-in-process', 'session-persistence', 'util-time', 'ptc-runtime'].map(name => `@deepseek-ai/dsh-${name}`))
+    const internal = new Set(['error', 'api-session-controller', 'subagent-in-process-driver', 'subagent-spawn-in-process', 'session-persistence', 'session-data', 'session-data-persisted', 'session-store', 'util-time', 'ptc-runtime'].map(name => `@deepseek-ai/dsh-${name}`))
+    // 测试夹具在 0.2.3-alpha.4+ 会直接挂载拆分后的 session 包；对更早版本允许 404 跳过。
+    const optionalFixtureHostPackages = ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-data-persisted']
     let pending = [...new Set([
       ...Object.keys(pkg.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !internal.has(name)),
       ...pkg.dsh.client.inject,
     ])]
     const seen = new Set()
-    const fetchJson = async url => {
+    const fetchJson = async (url, { allowNotFound = false } = {}) => {
       if (manifestCache.has(url)) return manifestCache.get(url)
       let last
       for (let attempt = 1; attempt <= 4; attempt++) {
         try {
           const response = await fetch(url, { signal: AbortSignal.timeout(45_000) })
+          if (allowNotFound && response.status === 404) {
+            manifestCache.set(url, null)
+            return null
+          }
           if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
           const data = await response.json()
           manifestCache.set(url, data)
@@ -52,6 +58,13 @@ for (const version of versions) {
         }
       }
       throw last
+    }
+    const optionalManifests = await Promise.all(optionalFixtureHostPackages.map(async name => ({
+      name,
+      manifest: await fetchJson(`https://registry.npmjs.org/${name}/${version}`, { allowNotFound: true }),
+    })))
+    for (const { name, manifest } of optionalManifests) {
+      if (manifest !== null) pending.push(name)
     }
     while (pending.length) {
       const batch = [...new Set(pending)].filter(name => !seen.has(name))
@@ -68,6 +81,15 @@ for (const version of versions) {
           }
         }
       }))
+    }
+    const primitivesManifest = manifestCache.get(`https://registry.npmjs.org/@deepseek-ai/dsh-client-ui-primitives/${version}`)
+    const hostReactRange = primitivesManifest?.dependencies?.react
+      ?? primitivesManifest?.peerDependencies?.react
+      ?? primitivesManifest?.devDependencies?.react
+    const expectReact18 = typeof hostReactRange === 'string' && /(?:^|[~^=<>\s|])18\b/.test(hostReactRange)
+    if (expectReact18) {
+      dependencies.react = '^18.3.1'
+      dependencies['react-dom'] = '^18.3.1'
     }
     if (!dependencies['@deepseek-ai/cordis']) {
       dependencies['@deepseek-ai/cordis'] = lock.packages['node_modules/@deepseek-ai/cordis']?.version ?? pkg.devDependencies['@deepseek-ai/cordis']
@@ -92,12 +114,18 @@ for (const version of versions) {
       const installed = JSON.parse(readFileSync(join(directory, 'node_modules', name, 'package.json'), 'utf8'))
       if (installed.version !== version) throw new Error(`${name} 误装为 ${installed.version}`)
     }
+    const expectedReactMajor = expectReact18 ? '18' : (String(dependencies.react).match(/(\d+)/)?.[1] ?? '19')
+    const installedReact = JSON.parse(readFileSync(join(directory, 'node_modules', 'react', 'package.json'), 'utf8'))
+    const installedReactDom = JSON.parse(readFileSync(join(directory, 'node_modules', 'react-dom', 'package.json'), 'utf8'))
+    if (!installedReact.version.startsWith(`${expectedReactMajor}.`) || !installedReactDom.version.startsWith(`${expectedReactMajor}.`)) {
+      throw new Error(`react/react-dom 版本不匹配：期望 ${expectedReactMajor}.x，实际为 ${installedReact.version} / ${installedReactDom.version}`)
+    }
     for (const name of pkg.dsh.client.inject) {
       if (!seen.has(name)) throw new Error(`客户端清单引用了未验证的宿主包：${name}`)
     }
     run(['node_modules/vitest/vitest.mjs', 'run'])
-    results.push({ version, status: 'passed', hostPackages: seen.size, log })
-    console.log(`DSH ${version}：功能测试通过（${seen.size} 个同版宿主包，开发编译使用最新版）`)
+    results.push({ version, status: 'passed', hostPackages: seen.size, react: installedReact.version, log })
+    console.log(`DSH ${version}：功能测试通过（${seen.size} 个同版宿主包，React ${installedReact.version}，开发编译使用最新版）`)
   } catch (error) {
     results.push({ version, status: 'failed', error: String(error), log })
     console.error(`DSH ${version}：${error}`)
