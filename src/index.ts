@@ -30,6 +30,9 @@ interface GuardedAgent {
   }
 }
 
+/** 宿主代际无法判定时的告警开关：进程内只提示一次，避免每条旁问都刷日志。 */
+let warnedUnknownHostGeneration = false
+
 /** 宿主命令只负责接入与身份绑定，不创建 HTTP 或持久侧聊接口。 */
 export function apply(ctx: Context, config?: unknown): void {
   ctx.effect(() => hideInternalCommands(ctx.commands))
@@ -194,9 +197,19 @@ export function apply(ctx: Context, config?: unknown): void {
     // （0.3.0-alpha.1+，只 fork 到最后一个 turn/end）。此时进行中的轮次进不了种子，
     // 只能作为只读参考文本随提问注入，旁问才看得到「主会话现在在做什么」。
     // 老宿主走 provider 自返 seed，不注入（否则同一轮内容会出现两次）。
-    const hostSelectsHistory = ((ctx.subagents.getProvider?.('fork') ?? undefined) as { continuable?: boolean } | undefined)?.continuable === true
-    const openTurnDigest = hostSelectsHistory ? buildOpenTurnDigest(parentAgent) : ''
-    const openTurnBlock = openTurnDigest === '' ? '' : `\n\n${OPEN_TURN_DIGEST_HEADING}\n${openTurnDigest}`
+    const hostFork = (ctx.subagents.getProvider?.('fork') ?? undefined) as { continuable?: boolean } | undefined
+    const hostSelectsHistory = hostFork?.continuable === true
+    // 官方 `fork` provider 整个缺失时无法判断代际（例如某代宿主改名或裁剪了它）：
+    // 保守按「老宿主」处理，但把渲染结果作为探测信号，命中一次就提示一次，
+    // 避免某天静默退化成「旁问看不到进行中的轮次」却毫无线索。
+    const openTurnDigest = hostSelectsHistory || hostFork === undefined ? buildOpenTurnDigest(parentAgent) : ''
+    if (hostFork === undefined && openTurnDigest !== '' && !warnedUnknownHostGeneration) {
+      warnedUnknownHostGeneration = true
+      ctx.logger?.warn?.('btw: the host exposes no `fork` subagent provider, so the host generation cannot be detected; the in-flight turn of the main conversation is omitted from side questions')
+    }
+    const openTurnBlock = hostSelectsHistory && openTurnDigest !== ''
+      ? `\n\n${OPEN_TURN_DIGEST_HEADING}\n${openTurnDigest}`
+      : ''
     const promptText = `${prefix}${permissions}${replyHint}${openTurnBlock}\n\n${request.question}`
     const parentMaxTokens = parentAgent?.options?.maxTokens
     const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0

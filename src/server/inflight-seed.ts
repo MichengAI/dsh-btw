@@ -102,7 +102,7 @@ function renderMessageLine(event: SessionEventLike, limit: number): string | und
     } else if (block.type === 'tool-call') {
       const name = typeof block.name === 'string' && block.name !== '' ? block.name : 'tool'
       const args = clip(block.arguments, limit)
-      parts.push(args === undefined ? `\n→ call ${name}` : `\n→ call ${name} ${args}`)
+      parts.push(args === undefined ? `→ call ${name}` : `→ call ${name} ${args}`)
     }
   }
   if (parts.length === 0) return undefined
@@ -119,6 +119,10 @@ function renderMessageLine(event: SessionEventLike, limit: number): string | und
  *
  * 渲染刻度刻意保守：只取已完成轮次之后的事件（已完成轮次已由宿主继承，避免重复），
  * 单条截断、整段封顶；任何异常都返回空串（旁问宁可少一点背景，也不能因此失败）。
+ *
+ * 已知的极小竞态：本函数在**发起**旁问时取快照，宿主在**激活**子会话时选继承历史，
+ * 两个时刻之间 open turn 若恰好收尾，同一轮会既进继承历史又进参考文本——表现为
+ * 内容重复而非错乱，窗口为毫秒级，因此不做跨时刻加锁。
  *
  * @param parent - 触发旁问的父 Agent。
  * @param maxChars - 整段文本上限，默认 {@link MAX_OPEN_TURN_DIGEST_LENGTH}。

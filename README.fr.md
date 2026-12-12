@@ -83,7 +83,7 @@ Pour utiliser l'espace de travail sur bureau, téléchargez [DSH Codex Desktop](
 ## Prérequis
 
 - DeepSeek Harness installé.
-- Compatibilité de l'hôte : DeepSeek Harness `0.2.2-rc.1` et ultérieur (`>=0.2.2-rc.1 <0.4.0-0`), validée sur `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4` et `0.3.0-alpha.1`. Les mises à niveau de la même génération ne nécessitent pas de nouvelles versions du plugin.Sur les hôtes 0.3.x, le runtime de sous-agents choisit lui-même l'historique hérité (tours terminés uniquement) ; la question secondaire transmet donc le tour en cours de la conversation principale comme texte de référence en lecture seule, comme sur les hôtes antérieurs.
+- Compatibilité de l'hôte : DeepSeek Harness `0.2.2-rc.1` et ultérieur (`>=0.2.2-rc.1 <0.4.0-0`), validée sur `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4` et `0.3.0-alpha.1`. Les mises à niveau de la même génération ne nécessitent pas de nouvelles versions du plugin. Sur les hôtes 0.3.x, le runtime de sous-agents choisit lui-même l'historique hérité (tours terminés uniquement) ; la question secondaire transmet donc le tour en cours de la conversation principale comme texte de référence en lecture seule, comme sur les hôtes antérieurs.
 - Support linguistique : l'ensemble des 8 langues intégrées (français, anglais, chinois, japonais, espagnol, allemand, russe, portugais) est nativement sélectionnable.
 - Les hôtes antérieurs à `0.2.2-rc.1` (y compris les séries 0.2.0 et 0.2.1) ne sont plus pris en charge. Les hôtes incompatibles et les modifications destructives de la génération `0.4.0` sont interceptés par la barrière de version. Les utilisateurs d'hôtes antérieurs doivent rester sur `1.3.12` ; pour `0.1.x`, installez `0.1.24`.
 - Node.js 22+, avec la commande `dsh` disponible dans le terminal.

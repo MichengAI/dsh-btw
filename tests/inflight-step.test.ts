@@ -376,6 +376,53 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
     expect(digest).not.toContain('已完成的提问')
   })
 
+  /**
+   * `tool/result` 的真实载荷是 `{ turn, step, message: ToolResultMessage }`，
+   * 与 `user/message`（`data` 本身就是消息）不同。这条用例锁住这条分支：
+   * 否则宿主换一种载荷形态，工具结果会从参考文本里**静默消失**而测试仍绿。
+   */
+  it('进行中轮次的工具结果按 tool/result 真实载荷渲染', () => {
+    const parent = {
+      session: {
+        snapshotEvents: () => [
+          { type: 'turn/start', seq: 0, time: 1000, data: { turn: 0 } },
+          { type: 'user/message', seq: 1, time: 1001, data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '查一下配置' }] } },
+          {
+            type: 'assistant/message',
+            seq: 2,
+            time: 1002,
+            data: {
+              turn: 0,
+              step: 0,
+              message: { role: 'assistant', content: [{ type: 'tool-call', id: 'call-cfg', name: 'read_file', arguments: '{"path":"config.json"}' }] },
+            },
+          },
+          {
+            type: 'tool/result',
+            seq: 3,
+            time: 1003,
+            data: {
+              turn: 0,
+              step: 0,
+              message: {
+                role: 'tool',
+                toolCallId: 'call-cfg',
+                content: [{ type: 'text', text: 'config.json 里只有一个 key: debug' }],
+              },
+            },
+          },
+        ],
+      },
+    } as unknown as Agent
+
+    const digest = buildOpenTurnDigest(parent)
+    expect(digest).toContain('[user] 查一下配置')
+    expect(digest).toContain('[assistant] → call read_file {"path":"config.json"}')
+    expect(digest).toContain('[tool] config.json 里只有一个 key: debug')
+    // 只含 tool-call 的助手行不应产生空行噪声
+    expect(digest).not.toContain('[assistant] \n')
+  })
+
   it('进行中轮次参考文本按整段上限截断，且渲染异常时安全返回空串', () => {
     const long = 'A'.repeat(500)
     const many = {
