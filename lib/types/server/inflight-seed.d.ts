@@ -20,8 +20,25 @@ export declare const CONTEXT_INCLUSIVE_FORK_PROVIDER = "michengai-btw-fork";
  */
 export declare function buildSideAskSeed(parent: Agent | undefined, onFallback?: (error: unknown) => void): Promise<readonly unknown[]>;
 /**
- * 构造上下文完整版 fork provider：能力与官方 fork 完全一致，
- * 仅 `prepareContinuable` 的种子延伸到进行中的 step。
+ * 构造上下文完整版 fork provider。
+ *
+ * 能力与官方 fork 完全一致，差别只在「种子延伸到进行中的 step」这件事上，
+ * 而宿主两代对这件事的契约不同，因此同一个对象同时声明两套接口：
+ *
+ * 1. `0.2.2-rc.1` ~ `0.2.3-alpha.4`：宿主用 `prepareContinuable()` 取种子，
+ *    我们的实现返回含进行中 step 的自建种子（`buildSideAskSeed`）。
+ * 2. `0.3.0-alpha.1` 起：`@deepseek-ai/dsh-subagent` 移除了
+ *    `SubagentProvider.prepareContinuable()`，改为要求 provider 声明
+ *    `continuable: true`，由 subagent 管理器自己从父会话日志选历史
+ *    （只 fork 到最后一个 `turn/end`，且不再接受 provider 自返 seed）。
+ *    旧实现只带 `prepareContinuable`，会被 `registerProvider` 以
+ *    `UNSUPPORTED_CAPABILITY` 拒绝，插件因此只能回退官方 `fork`。
+ *
+ * 所以这里补上 `continuable: true`：新宿主注册随即成功，旁问回到自家的
+ * provider 上（继承上下文、caller 投递、回传路由都由管理器按官方语义处理），
+ * 唯一退化的只是「父会话正在执行的 open turn」不再进入种子——这是宿主
+ * 移除了自返 seed 契约后的既定行为，不是本插件可以绕过的。老宿主不认识该
+ * 字段，仍然走 `prepareContinuable()` 分支，行为保持不变。
  */
 export declare function createContextInclusiveForkProvider(onFallback?: (error: unknown) => void): {
     name: string;
@@ -32,6 +49,7 @@ export declare function createContextInclusiveForkProvider(onFallback?: (error: 
         depthLimit: boolean;
     };
     inheritsParentContext: boolean;
+    continuable: true;
     prepareContinuable(request: {
         parent?: Agent;
     }): Promise<{

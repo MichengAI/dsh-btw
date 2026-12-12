@@ -34,7 +34,7 @@ describe('继承父会话包含工具调用时的旁问隔离与反污染约束'
         await ctx.plugin(s).await()
       }
       await ensureExecutor(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] }).await()
+      await ctx.plugin(AgentLoop).await()
       await ctx.plugin(SubagentRuntime).await()
       await ctx.plugin(Fork, { providerName: 'fork' }).await()
 
@@ -155,7 +155,7 @@ describe('继承父会话包含工具调用时的旁问隔离与反污染约束'
         await ctx.plugin(s).await()
       }
       await ensureExecutor(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] }).await()
+      await ctx.plugin(AgentLoop).await()
       await ctx.plugin(SubagentRuntime).await()
       await ctx.plugin(Fork, { providerName: 'fork' }).await()
 
@@ -250,7 +250,7 @@ describe('继承父会话包含工具调用时的旁问隔离与反污染约束'
         await ctx.plugin(s).await()
       }
       await ensureExecutor(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] }).await()
+      await ctx.plugin(AgentLoop).await()
       await ctx.plugin(SubagentRuntime).await()
       await ctx.plugin(Fork, { providerName: 'fork' }).await()
 

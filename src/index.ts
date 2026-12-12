@@ -47,6 +47,8 @@ export function apply(ctx: Context, config?: unknown): void {
   const releasePluginGuard = ctx.tools.guard(protection)
   // 注册上下文完整版 fork provider：让旁问种子包含主会话当前尚未完成的 step。
   // 旧宿主若不支持自定义 provider，或注册失败，则安全回退到官方 `fork`（只含已完成轮次）。
+  // 0.3.0-alpha.1 起宿主移除了 `prepareContinuable()`，改由 provider 声明 `continuable: true`
+  // 让 subagent 管理器自行选历史；provider 侧已同时声明两套接口，这里无需分流。
   let sideAskProviderName = 'fork'
   ctx.effect(() => {
     const subagents = ctx.subagents as unknown as {

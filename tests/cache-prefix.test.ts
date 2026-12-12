@@ -49,7 +49,7 @@ it('旁问首个请求复用主会话最近一次请求的完整前缀（工具�
     await setupHostSession(ctx as any)
     for (const s of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(s).await()
     await ensureExecutor(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] }).await()
+    await ctx.plugin(AgentLoop).await()
     await ctx.plugin(SubagentRuntime).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()
     ctx.tools.register({

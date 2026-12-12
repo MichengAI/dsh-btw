@@ -13,16 +13,12 @@ const runtimeRoots = [...new Set([runtimeRoot, ...(process.env.DSH_DESKTOP_RUNTI
 
 it.each(runtimeRoots)('真实 RPC 目录隐藏内部命令且执行与卸载正常：%s', async root => {
   const version = JSON.parse(readFileSync(join(root, '@deepseek-ai', 'dsh-commands', 'package.json'), 'utf8')).version as string
+  // 只登记版本矩阵实际验证过的里程碑宿主；未登记的版本必须显式确认后再补，避免字段漂移被静默吞掉。
   const attachmentFields: Record<string, 'submittedAttachments'> = {
     '0.2.2-rc.1': 'submittedAttachments',
-    '0.2.2-rc.2': 'submittedAttachments',
-    '0.2.2-rc.3': 'submittedAttachments',
-    '0.2.2-rc.4': 'submittedAttachments',
     '0.2.2-rc.5': 'submittedAttachments',
-    '0.2.3-alpha.1': 'submittedAttachments',
-    '0.2.3-alpha.2': 'submittedAttachments',
-    '0.2.3-alpha.3': 'submittedAttachments',
     '0.2.3-alpha.4': 'submittedAttachments',
+    '0.3.0-alpha.1': 'submittedAttachments',
   }
   const attachmentField = Object.hasOwn(attachmentFields, version) ? attachmentFields[version] : undefined
   if (!attachmentField) throw new Error(`未验证的 DSH RPC 附件协议版本：${version}；请先确认字段并更新测试映射。`)

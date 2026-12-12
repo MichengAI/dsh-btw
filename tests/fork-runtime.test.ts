@@ -53,7 +53,7 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
     await setupHostSession(ctx as any)
     for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
     await setupHostTools(ctx as any)
-    await ctx.plugin(AgentLoop, { agents: [] }).await()
+    await ctx.plugin(AgentLoop).await()
     await ctx.plugin(SubagentRuntime).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()
     const adapter = new AnswerAdapter()
@@ -105,7 +105,7 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
     await setupHostSession(ctx as any)
     for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
     await setupHostTools(ctx as any)
-    await ctx.plugin(AgentLoop, { agents: [] }).await()
+    await ctx.plugin(AgentLoop).await()
     await ctx.plugin(SubagentRuntime).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()
 

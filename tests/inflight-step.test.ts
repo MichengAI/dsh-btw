@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
-import { buildSideAskSeed } from '../src/server/inflight-seed'
+import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER } from '../src/server/inflight-seed'
 import { RUN_COMMAND } from '../src/shared'
 import { setupHostSession, setupHostTools } from './host-tools-fixture'
 
@@ -27,11 +27,16 @@ const ensureExecutor = (ctx: any) => setupHostTools(ctx)
 
 describe('进行中轮次（In-flight step）旁问上下文支持', () => {
   /**
-   * 复现：主会话正处于尚未完成的 step（工具仍在执行）时发起 /btw。
-   * 期望旁问上下文包含该进行中 step 的思考与工具调用；修复前 fork 只用“已完成轮次”，
-   * 当前轮尚未 turn/end，种子为空，旁问看不到主会话任何内容。
+   * 复现：主会话第一轮已完成、第二轮正处于尚未完成的 step（工具仍在执行）时发起 /btw。
+   *
+   * 两代宿主的契约不同，断言必须按代际分开（口径见 src/server/inflight-seed.ts）：
+   * - 0.2.2-rc.1 ~ 0.2.3-alpha.4：宿主调用 provider 的 `prepareContinuable()`，
+   *   我们自建的种子会把进行中的 step 一并纳入。
+   * - 0.3.0-alpha.1 起：宿主移除了该钩子、改为由 subagent 管理器选历史，
+   *   只 fork 到最后一个 `turn/end`，进行中的轮次不再进入种子。
+   *   此时仍必须满足：旁问照常成功、已完成轮次照常继承、绝不出现 interrupted 崩溃收尾。
    */
-  it('旁问上下文包含主会话正在进行、尚未完成的 step（思考与工具调用）', async () => {
+  it('旁问上下文继承已完成轮次，进行中 step 按宿主代际纳入', async () => {
     const ctx = new Context()
     try {
       new MemoryWorkingDirectory(ctx)
@@ -40,12 +45,16 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
         await ctx.plugin(s).await()
       }
       await ensureExecutor(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] }).await()
+      await ctx.plugin(AgentLoop).await()
       await ctx.plugin(SubagentRuntime).await()
       await ctx.plugin(Fork, { providerName: 'fork' }).await()
 
+      // 代际探测：官方 fork provider 声明 `continuable` 即由管理器自选历史（0.3.0-alpha.1+）。
+      const hostOwnsSeed = (ctx.subagents.getProvider('fork') as { continuable?: boolean } | undefined)?.continuable === true
+
       const requests: GenerateOptions[] = []
       let parentId = ''
+      let parentStep = 0
       let asked = false
       let btwResult: any
       let btwChildMessages: readonly any[] | undefined
@@ -55,8 +64,17 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
         async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
           requests.push(options)
           if (options.sessionId === parentId) {
-            const hasToolResult = options.messages.some(m => m.role === 'tool')
-            if (!hasToolResult) {
+            parentStep++
+            // 第 1 轮：正常完成，构成旁问种子里的「已完成轮次」。
+            if (parentStep === 1) {
+              yield { type: 'block-start', index: 0, blockType: 'text' }
+              yield { type: 'text-delta', index: 0, text: '第一轮已完成结论：配置项包含 debug: true' }
+              yield { type: 'block-end', index: 0, block: { type: 'text', text: '第一轮已完成结论：配置项包含 debug: true' } }
+              yield { type: 'finish', reason: { kind: 'stop' } }
+              return
+            }
+            // 第 2 轮：在工具执行期间发起旁问，此时 turn 尚未 turn/end。
+            if (!options.messages.some(m => m.role === 'tool')) {
               const id = ToolCallId('call-slow-1')
               yield { type: 'block-start', index: 0, blockType: 'tool-call' }
               yield { type: 'tool-call-delta', index: 0, id, name: 'slow_tool', argumentsDelta: '{}' }
@@ -102,8 +120,16 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
+      // 回归护栏：0.3.0-alpha.1 移除 prepareContinuable() 后，这个 provider 曾被
+      // registerProvider 以 UNSUPPORTED_CAPABILITY 拒绝，插件只能静默回退官方 `fork`。
+      expect(ctx.subagents.getProvider(CONTEXT_INCLUSIVE_FORK_PROVIDER)).toBeDefined()
+
       parent = await ctx.agentLoop.create(SessionId('btw-inflight-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
       parentId = parent.id
+      // 第 1 轮：正常完成，成为旁问种子里的已完成轮次。
+      parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '先给出第一轮结论' }] }))
+      await parent.whenIdle()
+      // 第 2 轮：慢工具执行期间发起旁问。
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '请执行慢任务并观察' }] }))
       await parent.whenIdle()
 
@@ -112,16 +138,24 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       expect(btwChildMessages).toBeDefined()
       const dumped = JSON.stringify(btwChildMessages)
 
-      // 主会话最初请求
-      expect(dumped).toContain('请执行慢任务并观察')
-      // 正在进行中的工具调用与思考都必须进入旁问上下文
-      expect(dumped).toContain('slow_tool')
-      expect(dumped).toContain('"type":"tool-call"')
-      // 必须使用 forked 语义收尾，严禁使用 interrupted 崩溃收尾。
-      // 注：'inherited by this branch' 是宿主 @deepseek-ai/dsh-session
-      // 的 buildForkSeed 注入的官方合成结果，在 0.2.2-rc.1 ~ rc.5 全矩阵中稳定一致。
-      expect(dumped).toContain('inherited by this branch')
+      // 两代宿主都必须继承「已完成轮次」：这是 /btw 的基础上下文保证。
+      expect(dumped).toContain('先给出第一轮结论')
+      expect(dumped).toContain('第一轮已完成结论')
+      // 严禁 interrupted 崩溃收尾（那是 crash recovery 语义，不是分支继承）。
       expect(dumped).not.toContain('The tool call was interrupted after it was recorded')
+
+      if (hostOwnsSeed) {
+        // 0.3.0-alpha.1+：管理器只 fork 到最后一个 turn/end，进行中的轮次不进种子。
+        // 这里锁住既定降级，避免有人误以为新宿主也能看到 open turn。
+        expect(dumped).not.toContain('slow_tool')
+      } else {
+        // 0.2.2-rc.1 ~ 0.2.3-alpha.4：provider 自建种子，进行中的工具调用必须进入上下文，
+        // 并用宿主 buildForkSeed 的 forked 语义收尾。
+        expect(dumped).toContain('请执行慢任务并观察')
+        expect(dumped).toContain('slow_tool')
+        expect(dumped).toContain('"type":"tool-call"')
+        expect(dumped).toContain('inherited by this branch')
+      }
 
       await plugin.dispose()
     } finally {

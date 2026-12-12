@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
-const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4']
+// 只保留里程碑宿主：支持下限基准、最后一个 0.2.2 rc、0.2.3 过渡代际，以及当前最新宿主。
+// 中间 alpha/rc 不再单独跑（口径与 package.json 的 engines.dsh / peer 范围一致）。
+const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1']
 const versions = process.argv.slice(2)
 if (!versions.length) versions.push(...defaultTestedHosts)
 if (!process.env.npm_execpath) throw new Error('请通过 npm run test:compat 执行')
