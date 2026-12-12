@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.6] - 2026-12-12
+
+- **Supports the latest DeepSeek Harness 0.3.0-alpha.1**: The plugin now runs on the `0.3.0-alpha.1` host and still supports hosts from `0.2.2-rc.1` onwards, so `/btw` side questions, text-selection quoting, and the side-question settings keep working on the newest host.
+- **Fixed: side questions could not see what the main task was doing on newer hosts**: A side question asked while the main conversation was still running (executing a command, editing a file) used to see only finished turns and nothing about the current step. It now carries the running question, answer, and tool results as read-only reference, with an explicit instruction not to execute any of it.
+- **Updated compatibility documentation**: Refreshes the verified host support matrix in the README across all supported languages (`0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-alpha.1`).
+
 ## [1.4.5] - 2026-12-07
 
 - **Verified compatibility with DeepSeek Harness 0.2.3-alpha.4**: Confirms seamless support across DeepSeek Harness `0.2.2-rc.1` through `0.2.3-alpha.4`, keeping `/btw` side questions, text-selection quoting, and settings configuration working reliably on the latest host.
