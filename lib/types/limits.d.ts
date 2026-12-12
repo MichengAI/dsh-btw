@@ -18,6 +18,19 @@ export declare const MAX_TOTAL_QUOTES_LENGTH = 16000;
  */
 export declare const SIDE_MAX_OUTPUT_TOKENS = 32000;
 /**
+ * 进行中轮次（open turn）参考文本上限。
+ *
+ * 0.3.0-alpha.1 起宿主不再接受 provider 自返 seed，由 subagent 管理器自己选历史
+ * （只 fork 到最后一个 `turn/end`），进行中的轮次因此进不了种子。为了让旁问在
+ * 「主会话正在干活」这个主场景下仍然看得到上下文，插件把这部分事件渲染成参考文本
+ * 随提问一起注入（见 `buildOpenTurnDigest`）。
+ *
+ * - MAX_OPEN_TURN_DIGEST_LENGTH: 整段参考文本的 UTF-16 总长上限（约 1–2k tokens）
+ * - MAX_OPEN_TURN_ITEM_LENGTH: 单条消息/工具结果的截断上限，避免一条巨型工具输出吃掉整个预算
+ */
+export declare const MAX_OPEN_TURN_DIGEST_LENGTH = 4000;
+export declare const MAX_OPEN_TURN_ITEM_LENGTH = 800;
+/**
  * 设置项输入上限，Host 解析与客户端卡片共用，避免两侧各写一份而漂移：
  * - MAX_TOOL_NAME_LENGTH: 单个放行工具名的字符上限
  * - MAX_PROMPT_LENGTH: 自定义提示词的 UTF-16 长度上限（与提问文本同量级）

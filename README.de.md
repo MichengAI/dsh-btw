@@ -83,7 +83,7 @@ Für eine vollwertige Desktop-Workbench laden Sie [DSH Codex Desktop](https://gi
 ## Voraussetzungen
 
 - DeepSeek Harness installiert.
-- Host-Kompatibilitätsbereich: DeepSeek Harness ab `0.2.2-rc.1` (`>=0.2.2-rc.1 <0.4.0-0`), verifiziert mit `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4` und `0.3.0-alpha.1`. Upgrades innerhalb derselben Generation erfordern keine neuen Plugin-Releases.
+- Host-Kompatibilitätsbereich: DeepSeek Harness ab `0.2.2-rc.1` (`>=0.2.2-rc.1 <0.4.0-0`), verifiziert mit `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4` und `0.3.0-alpha.1`. Upgrades innerhalb derselben Generation erfordern keine neuen Plugin-Releases.Auf 0.3.x-Hosts wählt die Subagent-Laufzeit die geerbte Historie selbst (nur abgeschlossene Runden); die Nebenfrage übergibt die laufende Runde der Hauptunterhaltung daher als reinen Lesetext, sodass das Verhalten älteren Hosts entspricht.
 - Sprachunterstützung: Alle 8 integrierten Sprachen (Deutsch, Englisch, Chinesisch, Japanisch, Spanisch, Französisch, Russisch, Portugiesisch) sind nativ auswählbar.
 - Ältere Hosts vor `0.2.2-rc.1` (einschließlich 0.2.0 und 0.2.1) werden nicht mehr unterstützt. Nicht unterstützte Hosts und destruktive Änderungen der `0.4.0`-Generation werden durch die Versionsschranke abgefangen. Benutzer früherer Hosts sollten auf `1.3.12` bleiben, Benutzer von `0.1.x` sollten Version `0.1.24` installieren.
 - Node.js 22+, Befehl `dsh` im Terminal verfügbar.
@@ -210,7 +210,7 @@ npm run check
 
 `npm run check` führt Typprüfung, Tests und den Build aus.
 
-Die Entwicklungs- und Build-Basislinie ist `0.2.2-rc.3`. `npm run test:compat` kompiliert mit dieser Basislinie und führt die Testsuite auf den isolierten Host-Versionen aus. DOM-Komponententests ersetzen keine manuelle Browserabnahme.
+Die Entwicklungs- und Build-Basislinie ist `0.3.0-alpha.1`. `npm run test:compat` kompiliert mit dieser Basislinie und führt die Testsuite auf den isolierten Host-Versionen aus. DOM-Komponententests ersetzen keine manuelle Browserabnahme.
 
 Sowohl GitHub als auch npm enthalten das ausführbare Verzeichnis `lib`; führen Sie nach Änderungen am Quellcode vor dem Commit `npm run build` aus.
 

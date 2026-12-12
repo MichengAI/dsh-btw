@@ -83,7 +83,7 @@ For a desktop workbench, download [DSH Codex Desktop](https://github.com/Micheng
 ## Prerequisites
 
 - An installed copy of DeepSeek Harness.
-- Host compatibility: DeepSeek Harness `0.2.2-rc.1` onwards (`>=0.2.2-rc.1 <0.4.0-0`), verified with `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-alpha.1`, and forwards-compatible with subsequent `0.2.x` and `0.3.x` releases without requiring routine plugin version bumps.
+- Host compatibility: DeepSeek Harness `0.2.2-rc.1` onwards (`>=0.2.2-rc.1 <0.4.0-0`), verified with `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-alpha.1`, and forwards-compatible with subsequent `0.2.x` and `0.3.x` releases without requiring routine plugin version bumps.On 0.3.x hosts the subagent runtime now selects the inherited history (completed turns only), so a side question carries the main conversation's still-running turn as read-only reference text — the behaviour matches older hosts.
 - Language support: all 8 built-in languages (English, Chinese, Japanese, Spanish, French, German, Russian, Portuguese) are natively selectable.
 - Legacy hosts prior to `0.2.2-rc.1` (including 0.2.0 and 0.2.1 series) are no longer supported. The version gate cleanly intercepts unsupported hosts and breaking changes in the `0.4.0` generation. Users on earlier hosts should remain on `1.3.12`, and `0.1.x` users should install `0.1.24`.
 - Node.js 22+ and `dsh` available in your terminal.
@@ -211,7 +211,7 @@ npm run check
 
 `npm run check` runs type checking, tests, and a build.
 
-Development and builds target `0.2.2-rc.3`. `npm run test:compat` builds with that baseline and runs the test suite on each isolated host version, using a test model adapter. DOM component tests do not replace live-browser acceptance.
+Development and builds target `0.3.0-alpha.1`. `npm run test:compat` builds with that baseline and runs the test suite on each isolated host version, using a test model adapter. DOM component tests do not replace live-browser acceptance.
 
 GitHub and npm both include a ready-to-run `lib`; after changing source, run `npm run build` before committing.
 

@@ -7,6 +7,28 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
  */
 export declare const CONTEXT_INCLUSIVE_FORK_PROVIDER = "michengai-btw-fork";
 /**
+ * 用宿主的 forked 语义把「进行中轮次」渲染成随提问注入的参考文本。
+ *
+ * 与 {@link buildSideAskSeed} 是同一件事的两条通路，按宿主代际二选一：
+ * - 老宿主能用 provider 自返 seed → 进行中轮次进种子，不需要这段文本；
+ * - `0.3.0-alpha.1` 起宿主自己选历史（只到最后一个 `turn/end`）→ 只能作为
+ *   *参考数据* 追加到提问里，才能让旁问看到「主会话现在在做什么」。
+ *
+ * 渲染刻度刻意保守：只取已完成轮次之后的事件（已完成轮次已由宿主继承，避免重复），
+ * 单条截断、整段封顶；任何异常都返回空串（旁问宁可少一点背景，也不能因此失败）。
+ *
+ * @param parent - 触发旁问的父 Agent。
+ * @param maxChars - 整段文本上限，默认 {@link MAX_OPEN_TURN_DIGEST_LENGTH}。
+ * @returns 参考文本；父会话空闲、无父会话或渲染失败时为空串。
+ */
+export declare function buildOpenTurnDigest(parent: Agent | undefined, maxChars?: number): string;
+/**
+ * 参考文本的引导语：与提问正文之间保持清晰边界，并显式声明「只读参考」，
+ * 避免模型把父会话未完成的计划当成自己的任务继续执行。
+ * 采用中英双语：模型侧上下文不随界面语言切换，双语能同时覆盖中英路由。
+ */
+export declare const OPEN_TURN_DIGEST_HEADING: string;
+/**
  * 计算一次旁问的 fork 种子事件。
  *
  * - 父会话空闲（没有开放 turn）：与官方 fork 逐字节一致——只取到最后一个 `turn/end`，

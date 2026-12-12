@@ -16,7 +16,7 @@ import {
 import { readSettings } from './server/settings'
 import { translate } from './locales'
 import { hideInternalCommands } from './server/command-visibility'
-import { CONTEXT_INCLUSIVE_FORK_PROVIDER, createContextInclusiveForkProvider } from './server/inflight-seed'
+import { CONTEXT_INCLUSIVE_FORK_PROVIDER, OPEN_TURN_DIGEST_HEADING, buildOpenTurnDigest, createContextInclusiveForkProvider } from './server/inflight-seed'
 
 export const name = 'michengai-btw'
 export const inject = ['commands', 'subagents', 'tools']
@@ -190,7 +190,14 @@ export function apply(ctx: Context, config?: unknown): void {
     // 自定义提示词替换内置前缀；工具权限句始终追加，配置不能让模型误以为「什么都能调」。
     const permissions = settings.allowedTools.length === 0 ? '' : `\n\n${t('agent.toolsAllowed', { tools: settings.allowedTools.join(', ') })}`
     const prefix = settings.promptPrefix === '' ? t('agent.promptPrefix') : settings.promptPrefix
-    const promptText = `${prefix}${permissions}${replyHint}\n\n${request.question}`
+    // 宿主代际探测：官方 fork provider 声明 `continuable` 即由 subagent 管理器自己选历史
+    // （0.3.0-alpha.1+，只 fork 到最后一个 turn/end）。此时进行中的轮次进不了种子，
+    // 只能作为只读参考文本随提问注入，旁问才看得到「主会话现在在做什么」。
+    // 老宿主走 provider 自返 seed，不注入（否则同一轮内容会出现两次）。
+    const hostSelectsHistory = ((ctx.subagents.getProvider?.('fork') ?? undefined) as { continuable?: boolean } | undefined)?.continuable === true
+    const openTurnDigest = hostSelectsHistory ? buildOpenTurnDigest(parentAgent) : ''
+    const openTurnBlock = openTurnDigest === '' ? '' : `\n\n${OPEN_TURN_DIGEST_HEADING}\n${openTurnDigest}`
+    const promptText = `${prefix}${permissions}${replyHint}${openTurnBlock}\n\n${request.question}`
     const parentMaxTokens = parentAgent?.options?.maxTokens
     const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
       ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)

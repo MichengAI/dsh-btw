@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
-import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER } from '../src/server/inflight-seed'
+import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER, OPEN_TURN_DIGEST_HEADING, buildOpenTurnDigest } from '../src/server/inflight-seed'
 import { RUN_COMMAND } from '../src/shared'
 import { setupHostSession, setupHostTools } from './host-tools-fixture'
 
@@ -24,6 +24,14 @@ class MemoryWorkingDirectory extends Service {
 }
 
 const ensureExecutor = (ctx: any) => setupHostTools(ctx)
+
+/**
+ * 参考文本引导语的可比较片段。
+ *
+ * 断言的 `dumped` 是 `JSON.stringify(messages)`，换行会被转义成 `\\n`，
+ * 整段标题无法直接比对，因此取首个非空行作为标记。
+ */
+const DIGEST_MARK = OPEN_TURN_DIGEST_HEADING.split('\n')[0]!
 
 describe('进行中轮次（In-flight step）旁问上下文支持', () => {
   /**
@@ -141,20 +149,117 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       // 两代宿主都必须继承「已完成轮次」：这是 /btw 的基础上下文保证。
       expect(dumped).toContain('先给出第一轮结论')
       expect(dumped).toContain('第一轮已完成结论')
+      // 两代宿主都必须看得到「进行中的工具调用」，区别只在通路：
+      // 老代际进种子，0.3.0-alpha.1+ 由插件渲染成只读参考文本随提问注入。
+      expect(dumped).toContain('slow_tool')
       // 严禁 interrupted 崩溃收尾（那是 crash recovery 语义，不是分支继承）。
       expect(dumped).not.toContain('The tool call was interrupted after it was recorded')
 
       if (hostOwnsSeed) {
-        // 0.3.0-alpha.1+：管理器只 fork 到最后一个 turn/end，进行中的轮次不进种子。
-        // 这里锁住既定降级，避免有人误以为新宿主也能看到 open turn。
-        expect(dumped).not.toContain('slow_tool')
+        // 0.3.0-alpha.1+：宿主只 fork 到最后一个 turn/end，进行中轮次只能靠参考文本。
+        expect(dumped).toContain(DIGEST_MARK)
+        expect(dumped).not.toContain('inherited by this branch')
       } else {
-        // 0.2.2-rc.1 ~ 0.2.3-alpha.4：provider 自建种子，进行中的工具调用必须进入上下文，
-        // 并用宿主 buildForkSeed 的 forked 语义收尾。
+        // 0.2.2-rc.1 ~ 0.2.3-alpha.4：provider 自建种子，用宿主 buildForkSeed 的 forked 语义收尾，
+        // 不再额外注入参考文本（否则同一轮内容会重复出现）。
         expect(dumped).toContain('请执行慢任务并观察')
-        expect(dumped).toContain('slow_tool')
         expect(dumped).toContain('"type":"tool-call"')
         expect(dumped).toContain('inherited by this branch')
+        expect(dumped).not.toContain(DIGEST_MARK)
+      }
+
+      await plugin.dispose()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 20_000)
+
+  /**
+   * 评审 P2-1 的定向回归：父会话**首轮**仍在执行（没有任何已完成轮次）时发起 /btw。
+   *
+   * 这是最容易零上下文的情形：0.3.0-alpha.1 的 subagent 管理器找不到 `turn/end`
+   * 就直接建空子会话，若不补参考文本，旁问会完全看不到主会话内容。
+   * 老代际宿主走 provider 自返 seed，本来就能看到；两代都必须「看得到」。
+   */
+  it('父会话首轮仍在执行（无已完成轮次）时，旁问仍能看到该轮内容', async () => {
+    const ctx = new Context()
+    try {
+      new MemoryWorkingDirectory(ctx)
+      await setupHostSession(ctx as any)
+      for (const s of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) {
+        await ctx.plugin(s).await()
+      }
+      await ensureExecutor(ctx)
+      await ctx.plugin(AgentLoop).await()
+      await ctx.plugin(SubagentRuntime).await()
+      await ctx.plugin(Fork, { providerName: 'fork' }).await()
+
+      const hostOwnsSeed = (ctx.subagents.getProvider('fork') as { continuable?: boolean } | undefined)?.continuable === true
+      let parentId = ''
+      let asked = false
+      let btwResult: any
+      let btwChildMessages: readonly any[] | undefined
+
+      class Adapter extends LlmAdapter {
+        async resolveModel(provider: string, model: string) { return { provider, id: model, name: model } }
+        async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+          if (options.sessionId === parentId) {
+            // 首轮即调用工具，旁问在工具执行期间发生：此刻还没有任何 turn/end。
+            if (!options.messages.some(m => m.role === 'tool')) {
+              const id = ToolCallId('call-first-turn')
+              yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+              yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'slow_tool', arguments: '{}' } }
+              yield { type: 'finish', reason: { kind: 'tool-calls' } }
+              return
+            }
+            yield { type: 'block-start', index: 0, blockType: 'text' }
+            yield { type: 'block-end', index: 0, block: { type: 'text', text: '主任务已完成' } }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+            return
+          }
+          btwChildMessages = options.messages
+          yield { type: 'block-start', index: 0, blockType: 'text' }
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: '旁问回答' } }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      }
+      ctx.llm.registerAdapter(['test'], new Adapter())
+
+      let parent: any
+      ctx.tools.register({
+        name: 'slow_tool',
+        description: '一个执行时间较长的工具',
+        parameters: { type: 'object', properties: {} },
+        output: { schema: { type: 'string' }, render: (v: unknown) => [{ type: 'text', text: String(v) }] },
+        execute: async () => {
+          asked = true
+          btwResult = await ctx.commands.execute(
+            parent,
+            `/${RUN_COMMAND} ${JSON.stringify({ id: 'first-turn-01', question: '首轮现在在做什么？' })}`,
+            [],
+            new AbortController().signal,
+          )
+          return '慢工具执行完毕'
+        },
+      })
+
+      const plugin = ctx.plugin(sourcePlugin)
+      await plugin.await()
+
+      parent = await ctx.agentLoop.create(SessionId('btw-first-turn-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
+      parentId = parent.id
+      parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '首轮提问：请执行慢任务' }] }))
+      await parent.whenIdle()
+
+      expect(asked).toBe(true)
+      expect(btwResult?.result?.kind).toBe('success')
+      const dumped = JSON.stringify(btwChildMessages)
+      // 核心断言：首轮尚未完成，旁问也必须看得到这一轮的内容。
+      expect(dumped).toContain('首轮提问：请执行慢任务')
+      expect(dumped).toContain('slow_tool')
+      if (hostOwnsSeed) {
+        // 新代际没有可继承的已完成轮次 → 只能来自插件注入的参考文本。
+        expect(dumped).toContain(DIGEST_MARK)
       }
 
       await plugin.dispose()
@@ -219,6 +324,80 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
     const seed = await buildSideAskSeed(mockParent)
     expect(seed).toHaveLength(4)
     expect((seed[3] as any).type).toBe('turn/end')
+  })
+
+  it('进行中轮次参考文本：无 open turn 时为空串，有 open turn 时渲染该轮的消息与工具调用', () => {
+    const idle = {
+      session: {
+        snapshotEvents: () => [
+          { type: 'turn/start', seq: 0, time: 1000, data: { turn: 0 } },
+          { type: 'user/message', seq: 1, time: 1001, data: { turn: 0, message: { role: 'user', content: [{ type: 'text', text: '已完成的提问' }] } } },
+          { type: 'turn/end', seq: 2, time: 1002, data: { turn: 0, reason: { kind: 'completed' } } },
+        ],
+      },
+    } as unknown as Agent
+    // 已完成轮次由宿主继承，参考文本不得重复它。
+    expect(buildOpenTurnDigest(idle)).toBe('')
+
+    const running = {
+      session: {
+        snapshotEvents: () => [
+          { type: 'turn/start', seq: 0, time: 1000, data: { turn: 0 } },
+          { type: 'user/message', seq: 1, time: 1001, data: { turn: 0, message: { role: 'user', content: [{ type: 'text', text: '已完成的提问' }] } } },
+          { type: 'turn/end', seq: 2, time: 1002, data: { turn: 0, reason: { kind: 'completed' } } },
+          // open turn：只这段该进参考文本
+          { type: 'turn/start', seq: 3, time: 1003, data: { turn: 1 } },
+          { type: 'user/message', seq: 4, time: 1004, data: { turn: 1, message: { role: 'user', content: [{ type: 'text', text: '正在进行的提问' }] } } },
+          {
+            type: 'assistant/message',
+            seq: 5,
+            time: 1005,
+            data: {
+              turn: 1,
+              step: 0,
+              message: {
+                role: 'assistant',
+                content: [
+                  { type: 'text', text: '准备调用工具' },
+                  { type: 'tool-call', id: 'call-live', name: 'read_file', arguments: '{"path":"a.ts"}' },
+                ],
+              },
+            },
+          },
+          { type: 'tool/call', seq: 6, time: 1006, data: { callId: 'call-live' } },
+        ],
+      },
+    } as unknown as Agent
+
+    const digest = buildOpenTurnDigest(running)
+    expect(digest).toContain('正在进行的提问')
+    expect(digest).toContain('准备调用工具')
+    expect(digest).toContain('call read_file')
+    expect(digest).not.toContain('已完成的提问')
+  })
+
+  it('进行中轮次参考文本按整段上限截断，且渲染异常时安全返回空串', () => {
+    const long = 'A'.repeat(500)
+    const many = {
+      session: {
+        snapshotEvents: () => [
+          { type: 'turn/start', seq: 0, time: 1000, data: { turn: 0 } },
+          ...Array.from({ length: 20 }, (_, index) => ({
+            type: 'user/message',
+            seq: index + 1,
+            time: 1001 + index,
+            data: { turn: 0, message: { role: 'user', content: [{ type: 'text', text: long }] } },
+          })),
+        ],
+      },
+    } as unknown as Agent
+    const digest = buildOpenTurnDigest(many, 1_000)
+    expect(digest.length).toBeLessThanOrEqual(1_001)
+    expect(digest.endsWith('…')).toBe(true)
+
+    const broken = { session: { snapshotEvents: () => { throw new Error('corrupt session log') } } } as unknown as Agent
+    expect(buildOpenTurnDigest(broken)).toBe('')
+    expect(buildOpenTurnDigest(undefined)).toBe('')
   })
 
   it('空会话或者无 turn/end 会话返回空数组', async () => {
