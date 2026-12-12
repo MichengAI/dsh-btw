@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.7] - 2026-12-13
+
+- **Verification baseline moved to DeepSeek Harness `0.3.0-rc.1`**: `/btw` side questions, text-selection quoting, and the side-question settings are now developed and verified against the newest `0.3.0` release candidate. Every host from `0.2.2-rc.1` onwards keeps working exactly as before.
+- **Support matrix trimmed to milestone hosts**: compatibility is now verified on `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-rc.1`; the intermediate alpha releases in between are no longer verified separately.
+
 ## [1.4.6] - 2026-12-12
 
 - **Supports the latest DeepSeek Harness 0.3.0-alpha.1**: The plugin now runs on the `0.3.0-alpha.1` host and still supports hosts from `0.2.2-rc.1` onwards, so `/btw` side questions, text-selection quoting, and the side-question settings keep working on the newest host.
