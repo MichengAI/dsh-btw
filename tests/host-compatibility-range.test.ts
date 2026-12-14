@@ -49,6 +49,7 @@ describe('DSH 宿主准入范围契约 (engines.dsh)', () => {
     // 0.3.x 全系（含 0.3.0-alpha.1 与未来 rc/正式版）在兼容适配后必须放行
     expect(check('0.3.0-alpha.1')).toBe(true)
     expect(check('0.3.0-rc.1')).toBe(true)
+    expect(check('0.3.0-rc.2')).toBe(true)
     expect(check('0.3.0')).toBe(true)
     expect(check('0.3.4')).toBe(true)
 
