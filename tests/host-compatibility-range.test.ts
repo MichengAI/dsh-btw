@@ -50,6 +50,7 @@ describe('DSH 宿主准入范围契约 (engines.dsh)', () => {
     expect(check('0.3.0-alpha.1')).toBe(true)
     expect(check('0.3.0-rc.1')).toBe(true)
     expect(check('0.3.0-rc.2')).toBe(true)
+    expect(check('0.3.0-rc.3')).toBe(true)
     expect(check('0.3.0')).toBe(true)
     expect(check('0.3.4')).toBe(true)
 
