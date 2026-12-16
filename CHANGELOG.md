@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.9] - 2026-12-16
+
+- **Verification baseline moved to DeepSeek Harness `0.3.0-rc.3`**: `/btw` side questions, text-selection quoting, and the side-question settings are now developed and verified against the newest `0.3.0` release candidate; backward compatibility from `0.2.2-rc.1` onward remains unchanged.
+- **Support matrix and documentation updated**: compatibility is now verified on `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, and `0.3.0-rc.3`, with multi-language README compatibility notes updated to match.
+
 ## [1.4.8] - 2026-12-15
 
 - **Verification baseline moved to DeepSeek Harness `0.3.0-rc.2`**: `/btw` side questions, text-selection quoting, and side-question settings are now developed and verified against the newest `0.3.0` release candidate. Every host from `0.2.2-rc.1` onwards keeps working as before.
