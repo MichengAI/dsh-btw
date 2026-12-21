@@ -37,3 +37,5 @@ export declare const MAX_OPEN_TURN_ITEM_LENGTH = 800;
  */
 export declare const MAX_TOOL_NAME_LENGTH = 120;
 export declare const MAX_PROMPT_LENGTH = 8000;
+/** 旁问历史按主会话保留的最近问答组数，与 Claude Code 的 20 组上限一致。 */
+export declare const MAX_SIDE_HISTORY_EXCHANGES = 20;

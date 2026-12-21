@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import { CLOSE_COMMAND, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parseRequest, questionWithReference, QUERY_COMMAND, RUN_COMMAND } from './shared'
 import { SIDE_MAX_OUTPUT_TOKENS } from './limits'
 import { DEFAULT_TIMEOUT_MS, SideJobs } from './server/jobs'
+import { formatSideHistory } from './server/side-history'
 import {
   createAnswerOnlyGuard,
   identityOfFromContext,
@@ -210,7 +211,8 @@ export function apply(ctx: Context, config?: unknown): void {
     const openTurnBlock = hostSelectsHistory && openTurnDigest !== ''
       ? `\n\n${OPEN_TURN_DIGEST_HEADING}\n${openTurnDigest}`
       : ''
-    const promptText = `${prefix}${permissions}${replyHint}${openTurnBlock}\n\n${request.question}`
+    const historyBlock = formatSideHistory(request.history)
+    const promptText = `${prefix}${permissions}${replyHint}${openTurnBlock}${historyBlock ? `\n\n${historyBlock}` : ''}\n\n${request.question}`
     const parentMaxTokens = parentAgent?.options?.maxTokens
     const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
       ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)

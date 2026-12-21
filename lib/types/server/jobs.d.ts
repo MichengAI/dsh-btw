@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEOUT_MS, type SideJobStatus, type SideResult } from '../shared';
+import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideJobStatus, type SideResult } from '../shared';
 export { DEFAULT_TIMEOUT_MS };
 import { type BtwLocale } from '../locales';
 export interface ChildResult {
@@ -16,6 +16,8 @@ export interface ChildRequest {
     scope: string;
     id: string;
     question: string;
+    /** 本次启动前的历史快照；成功完成后由 SideJobs 追加当前问答。 */
+    history: readonly SideExchange[];
     signal: AbortSignal;
     context?: unknown;
     locale: BtwLocale;
@@ -35,6 +37,7 @@ export declare class SideJobs {
     private readonly timeoutMs;
     private readonly options;
     private readonly jobs;
+    private readonly history;
     private readonly retired;
     private readonly completed;
     private disposed;

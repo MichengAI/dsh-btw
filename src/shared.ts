@@ -16,6 +16,12 @@ export interface SideJobStatus {
   result?: SideResult
 }
 
+export interface SideExchange {
+  id: string
+  question: string
+  answer: string
+}
+
 export interface SideRequest {
   id: string
   question: string

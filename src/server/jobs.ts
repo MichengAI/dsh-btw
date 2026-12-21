@@ -1,6 +1,7 @@
-import { DEFAULT_TIMEOUT_MS, type SideJobStatus, type SideResult } from '../shared'
+import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideJobStatus, type SideResult } from '../shared'
 export { DEFAULT_TIMEOUT_MS }
 import { translate, type BtwLocale, type BtwTranslate } from '../locales'
+import { SideHistory } from './side-history'
 
 export interface ChildResult {
   stopReason: string
@@ -14,6 +15,8 @@ export interface ChildRequest {
   scope: string
   id: string
   question: string
+  /** 本次启动前的历史快照；成功完成后由 SideJobs 追加当前问答。 */
+  history: readonly SideExchange[]
   signal: AbortSignal
   context?: unknown
   locale: BtwLocale
@@ -52,6 +55,7 @@ export function sanitizeModelAnswer(raw: string): string {
 /** 管理一次性任务；父会话和请求标识共同构成所有权边界。 */
 export class SideJobs {
   private readonly jobs = new Map<string, Job>()
+  private readonly history = new SideHistory()
   private readonly retired = new Map<string, number>()
   private readonly completed = new Map<string, { result: SideResult; time: number }>()
   private disposed = false
@@ -75,7 +79,15 @@ export class SideJobs {
       ? setTimeout(() => job.controller.abort(new Error(t('error.timeout'))), this.timeoutMs)
       : undefined
     timer?.unref?.()
-    job.finished = this.execute(job, { scope, id, question, signal: job.controller.signal, context, locale })
+    job.finished = this.execute(job, {
+      scope,
+      id,
+      question,
+      history: this.history.list(scope),
+      signal: job.controller.signal,
+      context,
+      locale,
+    })
       .then(result => {
         this.completed.set(key, { result, time: Date.now() })
         return result
@@ -149,6 +161,7 @@ export class SideJobs {
       const text = sanitizeModelAnswer(rawText)
       if (response.stopReason !== 'completed') throw new Error(job.t('error.incomplete', { reason: response.stopReason, detail: text ? `\n\n${text}` : '' }))
       if (!text) throw new Error(job.t('error.noText'))
+      this.history.append(request.scope, { id: request.id, question: request.question, answer: text })
       result = { kind: 'success', text }
     } catch (error) { result = failure(error) }
     if (request.signal.aborted) {
