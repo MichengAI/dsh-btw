@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0] - 2026-12-21
+
+- **Short-term continuous side-question memory per session**: Keeps up to 20 recent successful side-question exchanges in memory for the current main conversation so follow-up questions carry context automatically (cleared on restart). Closing a bubble forgets its matching memory entry, and a **Clear memory** control with a confirmation dialog sits above the composer while retaining the current memory count across page refreshes. Short-term memory entries, one-time confirmation credentials, and unconfirmed reply previews are not written to the main conversation command log; per the host contract, final answers remain in the host command log, and on DSH `0.3.x` in-flight side questions may leave host-managed child session records that clearing plugin memory does not delete.
+- **Full context retained for in-flight turns on DSH `0.3.x`**: Side questions asked while the main conversation is still running (executing commands, editing files, or calling tools) now keep the current prompt, tool calls, and complete tool results beyond summary limits as read-only reference without replaying in-flight tool calls, and automatically fall back to a read-only summary in restricted host environments (see #30, #31).
+- **Preview and confirm before sending replies back to the main conversation**: When a side question asks to send its answer back to the main conversation, it no longer sends immediately. Instead, the corresponding bubble shows the exact draft text and direct parent session target, delivering it once as an Agent message only after you click **Confirm & Send**. Cancelling, closing the bubble, clearing memory, or letting the preview expire invalidates it automatically, and callers without a confirmation UI are clearly informed that nothing was sent.
+- **Reliability and boundary fixes**: Improves return-target detection and read-only collaboration query permission consistency across multi-turn and nested subagent sessions; fixes a status flicker when clearing memory while a confirmed reply is already being sent; updates all 8 built-in interface locales and localized documentation.
+
 ## [1.4.10] - 2026-12-17
 
 - **Verification baseline moved to DeepSeek Harness `0.3.0-rc.4`**: `/btw` side questions, text-selection quoting, and the side-question settings are now developed and verified against the newest `0.3.0` release candidate; backward compatibility from `0.2.2-rc.1` onward remains unchanged.
