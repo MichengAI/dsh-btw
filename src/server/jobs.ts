@@ -108,16 +108,25 @@ export class SideJobs {
     return { state: 'not-found' }
   }
 
-  /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。 */
-  async close(scope: string, id: string): Promise<SideResult> {
+  /** 当前主会话的旁问历史快照，供客户端刷新后回填气泡。 */
+  historyOf(scope: string): readonly SideExchange[] {
+    return this.history.list(scope)
+  }
+
+  /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。forget 仅在清理成功后删历史。 */
+  async close(scope: string, id: string, forget = false): Promise<SideResult> {
     const key = JSON.stringify([scope, id])
     this.retire(key)
     this.completed.delete(key)
     const job = this.jobs.get(key)
-    if (!job) return { kind: 'success', text: '' }
+    if (!job) {
+      if (forget) this.history.remove(scope, id)
+      return { kind: 'success', text: '' }
+    }
     job.controller.abort(new Error(job.t('error.cancelled')))
     try {
       await this.cleanup(job)
+      if (forget) this.history.remove(scope, id)
       return { kind: 'success', text: '' }
     } catch (error) {
       this.report(job, error)

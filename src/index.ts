@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
-import { CLOSE_COMMAND, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parseRequest, questionWithReference, QUERY_COMMAND, RUN_COMMAND } from './shared'
+import { CLOSE_COMMAND, HISTORY_COMMAND, HISTORY_ROUTE_PATH, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parseCloseRequest, parseRequest, questionWithReference, QUERY_COMMAND, RUN_COMMAND } from './shared'
 import { SIDE_MAX_OUTPUT_TOKENS } from './limits'
 import { DEFAULT_TIMEOUT_MS, SideJobs } from './server/jobs'
 import { formatSideHistory } from './server/side-history'
@@ -331,9 +331,13 @@ export function apply(ctx: Context, config?: unknown): void {
     description: translate()('command.internalClose'),
     recordInput: false,
     handler: invocation => {
-      const id = invocation.rawInput.trim()
-      if (!/^[a-zA-Z0-9-]{8,80}$/.test(id)) return { kind: 'error', text: translate()('error.id') }
-      return jobs.close(invocation.agent.session.header.id, id)
+      try {
+        const request = parseCloseRequest(invocation.rawInput)
+        if (!/^[a-zA-Z0-9-]{8,80}$/.test(request.id)) return { kind: 'error', text: translate()('error.id') }
+        return jobs.close(invocation.agent.session.header.id, request.id, request.forget)
+      } catch (error) {
+        return { kind: 'error', text: error instanceof Error ? error.message : translate()('error.id') }
+      }
     },
   }))
   ctx.effect(() => ctx.commands.register({
@@ -346,6 +350,15 @@ export function apply(ctx: Context, config?: unknown): void {
       const status = jobs.query(invocation.agent.session.header.id, id)
       return { kind: 'success', text: JSON.stringify(status) }
     },
+  }))
+  ctx.effect(() => ctx.commands.register({
+    name: HISTORY_COMMAND,
+    description: translate()('command.internalHistory'),
+    recordInput: false,
+    handler: invocation => ({
+      kind: 'success',
+      text: JSON.stringify({ exchanges: jobs.historyOf(invocation.agent.session.header.id) }),
+    }),
   }))
 
   const registerConnectionFetch = (connection: unknown, scope: Context) => {
@@ -362,6 +375,16 @@ export function apply(ctx: Context, config?: unknown): void {
           if (!session || !id) return new Response(JSON.stringify({ error: 'missing session or id' }), { status: 400, headers: { 'Content-Type': 'application/json' } })
           const status = jobs.query(session, id)
           return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        },
+      }))
+      scope.effect(() => conn.fetch!.register({
+        path: HISTORY_ROUTE_PATH,
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: async (request: Request) => {
+          const session = new URL(request.url).searchParams.get('session')
+          if (!session) return new Response(JSON.stringify({ error: 'missing session' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+          return new Response(JSON.stringify({ exchanges: jobs.historyOf(session) }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
         },
       }))
     }

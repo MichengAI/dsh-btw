@@ -3,8 +3,10 @@ import { type BtwLocale } from './locales';
 export declare const RUN_COMMAND = "btw-run";
 export declare const CLOSE_COMMAND = "btw-close";
 export declare const QUERY_COMMAND = "btw-query";
-export declare const INTERNAL_COMMANDS: readonly ["btw-run", "btw-close", "btw-query"];
+export declare const HISTORY_COMMAND = "btw-history";
+export declare const INTERNAL_COMMANDS: readonly ["btw-run", "btw-close", "btw-query", "btw-history"];
 export declare const JOB_ROUTE_PATH = "/api/michengai-btw/job";
+export declare const HISTORY_ROUTE_PATH = "/api/michengai-btw/history";
 export declare const DEFAULT_TIMEOUT_MS = 1800000;
 export type SideJobState = 'running' | 'done' | 'not-found';
 export interface SideJobStatus {
@@ -22,6 +24,13 @@ export interface SideRequest {
     locale: BtwLocale;
     reference?: string;
 }
+export interface CloseRequest {
+    id: string;
+    /** 关闭成功后是否删除对应的旁问历史。 */
+    forget: boolean;
+}
+/** 兼容旧的纯 id 输入；新客户端用 JSON 附带 forget。 */
+export declare function parseCloseRequest(raw: string): CloseRequest;
 export interface SideResult {
     kind: 'success' | 'error';
     text: string;

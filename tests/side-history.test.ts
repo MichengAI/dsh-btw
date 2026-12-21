@@ -2,8 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { MAX_SIDE_HISTORY_EXCHANGES } from '../src/limits'
 import { SideJobs } from '../src/server/jobs'
 import { formatSideHistory, SideHistory, type SideExchange } from '../src/server/side-history'
+import { parseCloseRequest } from '../src/shared'
 
 describe('旁问历史', () => {
+  it('关闭请求兼容纯 id，并能携带 forget', () => {
+    expect(parseCloseRequest('request01')).toEqual({ id: 'request01', forget: false })
+    expect(parseCloseRequest('  request01  ')).toEqual({ id: 'request01', forget: false })
+    expect(parseCloseRequest('{"id":"request01","forget":true}')).toEqual({ id: 'request01', forget: true })
+    expect(parseCloseRequest('{"id":"request01"}')).toEqual({ id: 'request01', forget: false })
+    expect(() => parseCloseRequest('{"id":42}')).toThrow()
+    expect(() => parseCloseRequest('{"id":"request01","forget":"yes"}')).toThrow()
+    expect(() => parseCloseRequest('short')).toThrow()
+    expect(() => parseCloseRequest(`{"id":"${'a'.repeat(2_000)}"}`)).toThrow()
+  })
+
   it('按主会话隔离，list 返回副本', () => {
     const history = new SideHistory()
     history.append('a', { id: 'a1', question: 'aq1', answer: 'aa1' })
@@ -120,5 +132,60 @@ describe('旁问历史', () => {
     expect(snapshots[4]).toEqual([first])
     expect(snapshots[5]).toEqual([])
     expect(snapshots[6]).toEqual([first, { id: 'history-0005', question: '第五问', answer: '回答第五问' }])
+  })
+
+  it('删除中间一组后，下一次旁问只看到剩余历史', async () => {
+    const histories: (readonly SideExchange[])[] = []
+    const jobs = new SideJobs(async request => {
+      histories.push([...request.history])
+      return {
+        result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: `答案 ${request.id}` }] }),
+        dispose: async () => {},
+      }
+    })
+
+    await jobs.ask('parent', 'remove-1', '问题1')
+    await jobs.ask('parent', 'remove-2', '问题2')
+    await jobs.ask('parent', 'remove-3', '问题3')
+    await jobs.close('parent', 'remove-2', true)
+    expect(jobs.historyOf('parent').map(item => item.id)).toEqual(['remove-1', 'remove-3'])
+    await jobs.ask('parent', 'remove-4', '问题4')
+
+    expect(histories[3]?.map(item => item.id)).toEqual(['remove-1', 'remove-3'])
+  })
+
+  it('无任务时 forget 仍删除历史，普通关闭保留历史且不影响其它会话', async () => {
+    const jobs = new SideJobs(async request => ({
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: `答案 ${request.id}` }] }),
+      dispose: async () => {},
+    }))
+
+    await jobs.ask('parent', 'keep-101', '问题1')
+    await jobs.ask('parent', 'keep-102', '问题2')
+    await jobs.ask('other', 'keep-201', '别的问题')
+
+    expect(await jobs.close('parent', 'keep-101', false)).toEqual({ kind: 'success', text: '' })
+    expect(jobs.historyOf('parent').map(item => item.id)).toEqual(['keep-101', 'keep-102'])
+
+    expect(await jobs.close('parent', 'keep-101', true)).toEqual({ kind: 'success', text: '' })
+    expect(jobs.historyOf('parent').map(item => item.id)).toEqual(['keep-102'])
+    expect(jobs.historyOf('other').map(item => item.id)).toEqual(['keep-201'])
+
+    expect(await jobs.close('parent', 'keep-102', true)).toEqual({ kind: 'success', text: '' })
+    expect(jobs.historyOf('parent')).toEqual([])
+  })
+
+  it('SideHistory.remove 幂等且删除空会话', () => {
+    const history = new SideHistory()
+    history.append('s', { id: 'keep-01', question: 'q1', answer: 'a1' })
+    history.append('s', { id: 'drop-01', question: 'q2', answer: 'a2' })
+    history.remove('s', 'missing')
+    history.remove('missing', 'drop-01')
+    expect(history.list('s')).toHaveLength(2)
+    history.remove('s', 'drop-01')
+    expect(history.list('s')).toEqual([{ id: 'keep-01', question: 'q1', answer: 'a1' }])
+    history.remove('s', 'keep-01')
+    expect(history.list('s')).toEqual([])
+    history.remove('s', 'keep-01')
   })
 })

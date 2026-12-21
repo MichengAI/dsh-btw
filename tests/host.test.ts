@@ -7,7 +7,7 @@ import type { ToolRuntime as RuntimeType } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { apply } from '../src/index'
-import { QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
+import { CLOSE_COMMAND, HISTORY_COMMAND, HISTORY_ROUTE_PATH, JOB_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
 import { translate } from '../src/locales'
 import { SIDE_MAX_OUTPUT_TOKENS } from '../src/limits'
 import { createAnswerOnlyGuard } from '../src/server/tool-guard'
@@ -533,7 +533,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await ctx.fiber.dispose()
   })
 
-  it('宿主提供 connection 时注册 JOB_ROUTE_PATH 路由供只读状态查询', async () => {
+  it('宿主提供 connection 时注册 JOB_ROUTE_PATH 与 HISTORY_ROUTE_PATH 路由', async () => {
     const { Context, ToolRuntime } = await load()
     const ctx = new Context()
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
@@ -548,12 +548,12 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
       }),
     })
 
-    let registeredRoute: any
+    const registeredRoutes = new Map<string, any>()
     ctx.provide('connection', {
       fetch: {
         register: (route: any) => {
-          registeredRoute = route
-          return () => { registeredRoute = undefined }
+          registeredRoutes.set(route.path, route)
+          return () => { registeredRoutes.delete(route.path) }
         },
       },
     })
@@ -561,11 +561,13 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const plugin = ctx.plugin(apply)
     await plugin.await()
 
-    expect(registeredRoute).toBeDefined()
-    expect(registeredRoute.path).toBe('/api/michengai-btw/job')
+    const jobRoute = registeredRoutes.get(JOB_ROUTE_PATH)
+    const historyRoute = registeredRoutes.get(HISTORY_ROUTE_PATH)
+    expect(jobRoute?.path).toBe('/api/michengai-btw/job')
+    expect(historyRoute?.path).toBe('/api/michengai-btw/history')
 
     // 未启动任务查询
-    const missingRes = await registeredRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=none'))
+    const missingRes = await jobRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=none'))
     expect(await missingRes.json()).toEqual({ state: 'not-found' })
 
     // 启动任务并完成
@@ -576,14 +578,43 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     } as never)
 
     // 通过 Fetch 路由取回完成结果
-    const doneRes = await registeredRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=route-test-1'))
+    const doneRes = await jobRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=route-test-1'))
     expect(await doneRes.json()).toEqual({
       state: 'done',
       result: { kind: 'success', text: '路由查询回答' },
     })
 
+    const missingSession = await historyRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/history'))
+    expect(missingSession.status).toBe(400)
+    expect(missingSession.headers.get('cache-control')).toBe('no-store')
+    expect(await missingSession.json()).toEqual({ error: 'missing session' })
+
+    const historyRes = await historyRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/history?session=main'))
+    expect(historyRes.status).toBe(200)
+    expect(historyRes.headers.get('cache-control')).toBe('no-store')
+    expect(await historyRes.json()).toEqual({
+      exchanges: [{ id: 'route-test-1', question: '查验', answer: '路由查询回答' }],
+    })
+    const historyCommand = await commands.get(HISTORY_COMMAND)!.handler({
+      agent: { session: { header: { id: 'main' } } },
+      rawInput: '',
+      signal: new AbortController().signal,
+    } as never)
+    expect(JSON.parse((historyCommand as { text: string }).text)).toEqual({
+      exchanges: [{ id: 'route-test-1', question: '查验', answer: '路由查询回答' }],
+    })
+
+    const closed = await commands.get(CLOSE_COMMAND)!.handler({
+      agent: { session: { header: { id: 'main' } } },
+      rawInput: JSON.stringify({ id: 'route-test-1', forget: true }),
+      signal: new AbortController().signal,
+    } as never)
+    expect(closed).toEqual({ kind: 'success', text: '' })
+    const afterForget = await historyRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/history?session=main'))
+    expect(await afterForget.json()).toEqual({ exchanges: [] })
+
     await plugin.dispose()
-    expect(registeredRoute).toBeUndefined()
+    expect(registeredRoutes.size).toBe(0)
     await ctx.fiber.dispose()
   })
 
@@ -604,22 +635,23 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const plugin = ctx.plugin(apply)
     await plugin.await()
 
-    let registeredRoute: any
+    const registeredRoutes = new Map<string, any>()
     // 在插件加载之后才 provide connection 服务
     ctx.provide('connection', {
       fetch: {
         register: (route: any) => {
-          registeredRoute = route
-          return () => { registeredRoute = undefined }
+          registeredRoutes.set(route.path, route)
+          return () => { registeredRoutes.delete(route.path) }
         },
       },
     })
     await new Promise(resolve => setTimeout(resolve, 0))
 
-    expect(registeredRoute).toBeDefined()
-    expect(registeredRoute.path).toBe('/api/michengai-btw/job')
+    expect(registeredRoutes.get(JOB_ROUTE_PATH)?.path).toBe('/api/michengai-btw/job')
+    expect(registeredRoutes.get(HISTORY_ROUTE_PATH)?.path).toBe('/api/michengai-btw/history')
 
     await plugin.dispose()
+    expect(registeredRoutes.size).toBe(0)
     await ctx.fiber.dispose()
   })
 

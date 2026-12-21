@@ -5,8 +5,10 @@ import { normalizeLocale, translate, type BtwLocale } from './locales'
 export const RUN_COMMAND = 'btw-run'
 export const CLOSE_COMMAND = 'btw-close'
 export const QUERY_COMMAND = 'btw-query'
-export const INTERNAL_COMMANDS = [RUN_COMMAND, CLOSE_COMMAND, QUERY_COMMAND] as const
+export const HISTORY_COMMAND = 'btw-history'
+export const INTERNAL_COMMANDS = [RUN_COMMAND, CLOSE_COMMAND, QUERY_COMMAND, HISTORY_COMMAND] as const
 export const JOB_ROUTE_PATH = '/api/michengai-btw/job'
+export const HISTORY_ROUTE_PATH = '/api/michengai-btw/history'
 export const DEFAULT_TIMEOUT_MS = 1_800_000 // 30 分钟兜底看门狗，防长连接死锁占满并发配额
 
 export type SideJobState = 'running' | 'done' | 'not-found'
@@ -27,6 +29,33 @@ export interface SideRequest {
   question: string
   locale: BtwLocale
   reference?: string
+}
+
+export interface CloseRequest {
+  id: string
+  /** 关闭成功后是否删除对应的旁问历史。 */
+  forget: boolean
+}
+
+const CLOSE_ID_PATTERN = /^[a-zA-Z0-9-]{8,80}$/
+const MAX_CLOSE_REQUEST_LENGTH = 1_024
+
+/** 兼容旧的纯 id 输入；新客户端用 JSON 附带 forget。 */
+export function parseCloseRequest(raw: string): CloseRequest {
+  // JSON 最坏每个 UTF-16 单元转义为六字符，另留字段和标识符开销。
+  if (raw.length > MAX_CLOSE_REQUEST_LENGTH) throw new Error(translate()('error.id'))
+  const text = raw.trim()
+  if (!text.startsWith('{')) {
+    if (!CLOSE_ID_PATTERN.test(text)) throw new Error(translate()('error.id'))
+    return { id: text, forget: false }
+  }
+  let value: unknown
+  try { value = JSON.parse(text) } catch { throw new Error(translate()('error.id')) }
+  if (typeof value !== 'object' || value === null) throw new Error(translate()('error.id'))
+  const request = value as Record<string, unknown>
+  if (typeof request.id !== 'string' || !CLOSE_ID_PATTERN.test(request.id)) throw new Error(translate()('error.id'))
+  if (request.forget !== undefined && typeof request.forget !== 'boolean') throw new Error(translate()('error.id'))
+  return { id: request.id, forget: request.forget === true }
 }
 
 export interface SideResult {

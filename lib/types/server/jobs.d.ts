@@ -46,8 +46,10 @@ export declare class SideJobs {
     get size(): number;
     ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale?: BtwLocale): Promise<SideResult>;
     query(scope: string, id: string): SideJobStatus;
-    /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。 */
-    close(scope: string, id: string): Promise<SideResult>;
+    /** 当前主会话的旁问历史快照，供客户端刷新后回填气泡。 */
+    historyOf(scope: string): readonly SideExchange[];
+    /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。forget 仅在清理成功后删历史。 */
+    close(scope: string, id: string, forget?: boolean): Promise<SideResult>;
     dispose(): Promise<void>;
     private execute;
     private cleanup;
