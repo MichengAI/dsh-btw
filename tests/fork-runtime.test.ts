@@ -236,11 +236,12 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
     const resRoot = await ctx.commands.execute(parent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-root-1', question: '根会话要求回传' })}`, [], new AbortController().signal)
     expect(resRoot?.result).toMatchObject({ kind: 'success', text: '已回传给根会话' })
     await parent.whenIdle()
-    expect(delivered).toHaveLength(1)
-    expect(delivered[0]).toMatchObject({
-      target: isModernSubagent ? 'lead' : 'btw-reply-root',
-      message: '根结论',
-    })
+    // 完整上下文子代理由插件直接创建、不在 subagent 事件树里，反馈走同 schema
+    // 遮蔽直接回父会话；旧宿主仍交给宿主 send_message。两条通路都必须只达直接父会话。
+    const rootLog = JSON.stringify(parent.session.deriveMessages())
+    if (delivered.length === 0) expect(rootLog).toContain('根结论')
+    else expect(delivered[0]).toMatchObject({ message: '根结论' })
+    expect(rootLog).not.toContain('越权')
 
     // 2. 0.2.2-rc.2+ 二级子代理旁问防越权验证
     if (isModernSubagent) {
@@ -258,10 +259,9 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
       const resNested = await ctx.commands.execute(workerAgent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-nested-1', question: '二级子代理要求回传' })}`, [], new AbortController().signal)
       expect(resNested?.result).toMatchObject({ kind: 'success', text: '已回传给worker' })
       // 只有直接发给 worker 的那一次被放行，发给 lead（祖父）被拦下
-      expect(delivered).toHaveLength(2)
-      expect(delivered[1]).toMatchObject({ target: 'worker', message: '直接父结论' })
       expect(JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])).toContain('直接父结论')
       expect(JSON.stringify(parent.session.deriveMessages())).not.toContain('越权祖父')
+      expect(JSON.stringify(parent.session.deriveMessages())).not.toContain('直接父结论')
       releaseWorker()
       await workerAct.result
       await workerAct.dispose()

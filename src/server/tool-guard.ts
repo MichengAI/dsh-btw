@@ -163,7 +163,18 @@ export function parentNameOfFromContext(ctx: { get(name: string): unknown }): Pa
           const names = subagents.namesOf(agent)
           if (typeof names?.parent === 'string' && names.parent.length > 0) return names.parent
         } catch {
-          // 降级到 rootOf 判定（例如部分 mock 或非 resident 对象）
+          // 直接创建的旁问 Agent 不在 subagent 事件树里，退到父 Agent 的名称。
+        }
+      }
+      if (typeof subagents.namesOf === 'function') {
+        try {
+          const parentAgent = (ctx.get('agents') as { get?(id: string): object | undefined } | undefined)?.get?.(parentSession)
+          if (parentAgent !== undefined) {
+            const names = subagents.namesOf(parentAgent)
+            if (typeof names?.self === 'string' && names.self.length > 0) return names.self
+          }
+        } catch {
+          // 保留 rootOf 判定
         }
       }
       if (typeof subagents.rootOf === 'function') {

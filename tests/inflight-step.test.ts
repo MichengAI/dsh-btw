@@ -156,9 +156,13 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       expect(dumped).not.toContain('The tool call was interrupted after it was recorded')
 
       if (hostOwnsSeed) {
-        // 0.3.0-alpha.1+：宿主只 fork 到最后一个 turn/end，进行中轮次只能靠参考文本。
-        expect(dumped).toContain(DIGEST_MARK)
-        expect(dumped).not.toContain('inherited by this branch')
+        if (dumped.includes('inherited by this branch')) {
+          // 完整上下文通路：直接以父会话快照建子 Agent，进行中轮次进 seed。
+          expect(dumped).not.toContain(DIGEST_MARK)
+        } else {
+          // 兼容通路：宿主只 fork 到最后一个 turn/end，进行中轮次靠参考文本。
+          expect(dumped).toContain(DIGEST_MARK)
+        }
       } else {
         // 0.2.2-rc.1 ~ 0.2.3-alpha.4：provider 自建种子，用宿主 buildForkSeed 的 forked 语义收尾，
         // 不再额外注入参考文本（否则同一轮内容会重复出现）。
@@ -258,8 +262,8 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       expect(dumped).toContain('首轮提问：请执行慢任务')
       expect(dumped).toContain('slow_tool')
       if (hostOwnsSeed) {
-        // 新代际没有可继承的已完成轮次 → 只能来自插件注入的参考文本。
-        expect(dumped).toContain(DIGEST_MARK)
+        // 新代际要么走完整上下文 seed，要么回退参考文本；首轮内容都必须在场。
+        expect(dumped.includes(DIGEST_MARK) || dumped.includes('inherited by this branch')).toBe(true)
       }
 
       await plugin.dispose()

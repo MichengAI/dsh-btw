@@ -37,3 +37,5 @@ export declare const MAX_OPEN_TURN_ITEM_LENGTH = 800;
  */
 export declare const MAX_TOOL_NAME_LENGTH = 120;
 export declare const MAX_PROMPT_LENGTH = 8000;
+/** 单次旁问向主对话转达的反馈文本上限。 */
+export declare const MAX_FEEDBACK_LENGTH = 4000;

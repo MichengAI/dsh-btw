@@ -17,6 +17,7 @@ import { readSettings } from './server/settings'
 import { translate } from './locales'
 import { hideInternalCommands } from './server/command-visibility'
 import { CONTEXT_INCLUSIVE_FORK_PROVIDER, OPEN_TURN_DIGEST_HEADING, buildOpenTurnDigest, createContextInclusiveForkProvider } from './server/inflight-seed'
+import { canStartFullContext, startFullContextChild } from './server/full-context-child'
 
 export const name = 'michengai-btw'
 export const inject = ['commands', 'subagents', 'tools']
@@ -110,18 +111,47 @@ export function apply(ctx: Context, config?: unknown): void {
   }
 
   const jobs = new SideJobs(async request => {
+    const t = translate(request.locale)
+    const parentAgent = request.context as Agent | undefined
+    const parentId = parentAgent?.session?.header?.id
+    if (parentAgent === undefined || parentId === undefined) throw new Error(t('error.provider'))
+
+    const settings = settingsNow()
+    // 自定义提示词替换内置前缀；工具权限句始终追加，配置不能让模型误以为「什么都能调」。
+    const permissions = settings.allowedTools.length === 0 ? '' : `\n\n${t('agent.toolsAllowed', { tools: settings.allowedTools.join(', ') })}`
+    const prefix = settings.promptPrefix === '' ? t('agent.promptPrefix') : settings.promptPrefix
+    const parentMaxTokens = parentAgent.options?.maxTokens
+    const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
+      ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)
+      : SIDE_MAX_OUTPUT_TOKENS
+    const childId = SessionId(globalThis.crypto.randomUUID())
+
+    // 新宿主上直接以父会话完整快照建立子 Agent，让宿主的 Agent Loop 负责组装
+    // system prompt、运行时上下文、消息与工具定义；进行中的 turn 也随 seed 进入请求。
+    // 无法使用该通路时保留原有 subagent provider + 摘要文本回退。
+    const fullContextPrompt = `${prefix}${permissions}\n\n${t('agent.replyHint', { field: 'agent', parent: JSON.stringify(parentId) })}\n\n${request.question}`
+    if (canStartFullContext(ctx)) {
+      const fullContextRun = await startFullContextChild({
+        ctx,
+        parent: parentAgent,
+        childId,
+        prompt: fullContextPrompt,
+        maxTokens,
+        signal: request.signal,
+        guard: protection,
+      })
+      if (fullContextRun !== undefined) return fullContextRun
+    }
+
     // >=0.2.2-rc.1 宿主统一使用 startActivation 激活子代理。
     // 优先使用上下文完整版 provider（包含进行中的 step）；宿主不支持时回退官方 `fork`。
     const providerName = sideAskProviderName
     const provider = ctx.subagents.getProvider(providerName)
-    const t = translate(request.locale)
     if (!provider?.inheritsParentContext) {
       throw new Error(t('error.provider'))
     }
     const label = t('agent.name')
     retainLabel(label)
-    const parentAgent = request.context as Agent | undefined
-    const parentId = parentAgent?.session?.header?.id
     const subagents = ctx.subagents as unknown as {
       rootOf?: (caller: Agent) => Agent
       namesOf?: (agent: Agent) => SubagentMemberNamesLike | undefined
@@ -186,13 +216,9 @@ export function apply(ctx: Context, config?: unknown): void {
       }
       if (resolvedName !== undefined) replyTarget = resolvedName
     }
-    const settings = settingsNow()
     const replyHint = replyTarget === undefined
       ? ''
       : `\n\n${t('agent.replyHint', { field: replyField, parent: JSON.stringify(replyTarget) })}`
-    // 自定义提示词替换内置前缀；工具权限句始终追加，配置不能让模型误以为「什么都能调」。
-    const permissions = settings.allowedTools.length === 0 ? '' : `\n\n${t('agent.toolsAllowed', { tools: settings.allowedTools.join(', ') })}`
-    const prefix = settings.promptPrefix === '' ? t('agent.promptPrefix') : settings.promptPrefix
     // 宿主代际探测：官方 fork provider 声明 `continuable` 即由 subagent 管理器自己选历史
     // （0.3.0-alpha.1+，只 fork 到最后一个 turn/end）。此时进行中的轮次进不了种子，
     // 只能作为只读参考文本随提问注入，旁问才看得到「主会话现在在做什么」。
@@ -211,16 +237,11 @@ export function apply(ctx: Context, config?: unknown): void {
       ? `\n\n${OPEN_TURN_DIGEST_HEADING}\n${openTurnDigest}`
       : ''
     const promptText = `${prefix}${permissions}${replyHint}${openTurnBlock}\n\n${request.question}`
-    const parentMaxTokens = parentAgent?.options?.maxTokens
-    const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
-      ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)
-      : SIDE_MAX_OUTPUT_TOKENS
     if (typeof subagents.startActivation !== 'function') {
       releaseLabel(label)
       throw new Error(t('error.provider'))
     }
 
-    const childId = SessionId(globalThis.crypto.randomUUID())
     const releaseChildId = protection.ownId(childId)
     let childAgent: object | undefined
     try {
