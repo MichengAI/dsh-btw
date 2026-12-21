@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const es: Record<keyof typeof zh, string> = {
-  "action.close": "Cerrar pregunta secundaria",
+  "action.close": "Eliminar pregunta secundaria",
   "action.collapse": "Contraer respuesta",
   "action.copied": "Copiado",
   "action.copiedCode": "Código copiado",
   "action.copy": "Copiar respuesta",
   "action.copyCode": "Copiar código",
   "action.expand": "Expandir respuesta",
-  "action.retryClose": "Reintentar cierre",
+  "action.retryClose": "Reintentar eliminación",
   "action.stop": "Detener respuesta",
   "agent.name": "Experto en preguntas secundarias",
   "agent.promptPrefix": "Usted es un experto enfocado en responder preguntas secundarias puntuales fuera de la tarea principal. A continuación se presenta la pregunta del usuario sobre el contexto actual. Proporcione directamente una respuesta precisa y enfocada. El historial previo de la conversación (incluidas llamadas a herramientas y sus resultados) sirve únicamente como contexto de lectura de fondo, no como una tarea a continuar; no ejecute ni continúe planes, comandos o modificaciones de ese historial. Las definiciones de herramientas que aún figuran en esta solicitud se mantienen únicamente para coincidir con la sesión principal, y en esta pregunta secundaria cualquier llamada a herramientas es rechazada salvo send_message; e incluso send_message solo se permite para devolver la respuesta a la sesión principal directa a la que pertenece esta consulta, nunca a ningún otro agente. No intente invocar otras herramientas ni generar etiquetas como <tool_call>. Si la información es insuficiente, indíquelo. Responda directamente en texto plano o Markdown, en el mismo idioma de la pregunta. No repita contenido irrelevante de la sesión principal.",
@@ -21,6 +21,7 @@ export const es: Record<keyof typeof zh, string> = {
   "command.description": "Responde según el contexto actual sin ejecutar herramientas",
   "command.hint": "Pregunta secundaria",
   "command.internalClose": "Cerrar y limpiar la solicitud BTW especificada",
+  "command.internalHistory": "Leer el historial de preguntas secundarias",
   "command.internalQuery": "Consultar estado de la tarea de pregunta secundaria BTW",
   "command.internalRun": "Solicitud interna de burbuja BTW",
   "command.label": "Pregunta secundaria",
@@ -31,7 +32,7 @@ export const es: Record<keyof typeof zh, string> = {
   "error.capacity": "Hay demasiadas preguntas secundarias en ejecución. Inténtelo de nuevo en breve.",
   "error.cleanup": "Error al limpiar los recursos. Cierre de nuevo para reintentar. {detail}",
   "error.cleanupTimeout": "Los recursos aún se están liberando. Intente cerrar de nuevo en breve.",
-  "error.close": "No se pudo cerrar. Puede reintentar. {detail}",
+  "error.close": "No se pudo eliminar. Puede reintentar. {detail}",
   "error.composerBusy": "Se está enviando un mensaje. Añada la cita después.",
   "error.copy": "Error al copiar. Seleccione el texto de la respuesta para copiarlo.",
   "error.duplicate": "Esta pregunta secundaria ya ha sido enviada o cerrada.",
@@ -88,5 +89,5 @@ export const es: Record<keyof typeof zh, string> = {
   "settings.title": "Configuración de preguntas secundarias",
   "settings.unavailable": "El servicio de configuración no está disponible; esta página es de solo lectura.",
   "status.answering": "Respondiendo…",
-  "status.closing": "Cerrando…"
+  "status.closing": "Eliminando…"
 }

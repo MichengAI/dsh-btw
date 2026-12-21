@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Check, ChevronDown, ChevronUp, Copy, LoaderCircle, MessageCircle, Square, X } from 'lucide-react'
 import { AnswerMarkdown } from './answer-markdown'
 import type { Bubble, BubbleStore } from './bubbles'
@@ -75,6 +75,27 @@ export function BubbleDock({ store, sessionId, t }: { store: BubbleStore; sessio
     ? latestId
     : (manual.id === null ? null : (isPinnedValid ? manual.id : latestId))
 
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return
+    let stopped = false
+    const refresh = (allowCommandFallback: boolean) => {
+      if (stopped) return
+      void store.refreshHistory(sessionId, allowCommandFallback).catch(() => {})
+    }
+    refresh(true)
+    const timer = setInterval(() => refresh(false), 5_000)
+    const onVisibility = () => { if (document.visibilityState === 'visible') refresh(false) }
+    const onFocus = () => refresh(false)
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [store, sessionId])
+
   if (!items.length) return null
   return <div className="btw-dock">
     {items.map(item => (
@@ -87,7 +108,7 @@ export function BubbleDock({ store, sessionId, t }: { store: BubbleStore; sessio
           if (item.id === effectiveExpandedId) setManual({ id: null, knownIds: currentIds })
           else setManual({ id: item.id, knownIds: currentIds })
         }}
-        close={() => { void store.close(item.id) }}
+        close={() => { void store.close(item.id, true) }}
       />
     ))}
   </div>

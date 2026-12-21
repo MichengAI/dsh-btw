@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const en: Record<keyof typeof zh, string> = {
-  "action.close": "Close side question",
+  "action.close": "Delete side question",
   "action.collapse": "Collapse answer",
   "action.copied": "Copied",
   "action.copiedCode": "Copied code",
   "action.copy": "Copy answer",
   "action.copyCode": "Copy code",
   "action.expand": "Expand answer",
-  "action.retryClose": "Retry closing",
+  "action.retryClose": "Retry deleting",
   "action.stop": "Stop answering",
   "agent.name": "Side Question Expert",
   "agent.promptPrefix": "You are a focused side-question expert answering a one-off side question outside the main task. Answer the following question directly and specifically based on the context. Prior conversation history (including tool calls and results) is strictly read-only background context, not a task to continue; do not execute or continue its plans, commands, or modifications. Tool definitions still listed in this request are kept only so the request matches the main session, and in this side question every tool call is rejected except send_message; even send_message may only deliver the answer back to the direct main session this side ask belongs to, never to any other agent. Do not attempt other tool calls or output tool-call tags/blocks like <tool_call>. If the context is insufficient, say so. Answer directly in plain text or Markdown, in the same language as the question. Do not include unrelated main-session content.",
@@ -21,17 +21,18 @@ export const en: Record<keyof typeof zh, string> = {
   "command.description": "Answer from current context without running tools",
   "command.hint": "Side question",
   "command.internalClose": "Close and clean up the specified BTW request",
+  "command.internalHistory": "Read side-question history",
   "command.internalQuery": "Query BTW side job status",
   "command.internalRun": "Internal BTW bubble request",
   "command.label": "Side question",
   "error.attachments": "Side questions accept text only. Your images and files remain in the input.",
   "error.backend": "The BTW backend is unavailable. Check the plugin configuration.",
-  "error.bubbleCapacity": "This session has reached its bubble limit. Close older bubbles first; retry any failed closures.",
+  "error.bubbleCapacity": "This session has reached its bubble limit. Delete older bubbles first; retry any failed deletions.",
   "error.cancelled": "Side question cancelled.",
   "error.capacity": "Too many side questions are running. Try again shortly.",
   "error.cleanup": "Cleanup failed. Close again to retry. {detail}",
   "error.cleanupTimeout": "Resources are still being released. Try closing again shortly.",
-  "error.close": "Could not close. Try again. {detail}",
+  "error.close": "Could not delete. Try again. {detail}",
   "error.composerBusy": "A message is being submitted. Please add the quote afterward.",
   "error.copy": "Copy failed. Select the answer text to copy it.",
   "error.duplicate": "This side question was already submitted or closed.",
@@ -88,5 +89,5 @@ export const en: Record<keyof typeof zh, string> = {
   "settings.title": "Side question settings",
   "settings.unavailable": "The settings service is unavailable; this page is read-only.",
   "status.answering": "Answering…",
-  "status.closing": "Closing…"
+  "status.closing": "Deleting…"
 }

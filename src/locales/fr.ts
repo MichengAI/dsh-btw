@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const fr: Record<keyof typeof zh, string> = {
-  "action.close": "Fermer la question secondaire",
+  "action.close": "Supprimer la question secondaire",
   "action.collapse": "Réduire la réponse",
   "action.copied": "Copié",
   "action.copiedCode": "Code copié",
   "action.copy": "Copier la réponse",
   "action.copyCode": "Copier le code",
   "action.expand": "Développer la réponse",
-  "action.retryClose": "Réessayer la fermeture",
+  "action.retryClose": "Réessayer la suppression",
   "action.stop": "Arrêter la réponse",
   "agent.name": "Expert en questions secondaires",
   "agent.promptPrefix": "Vous êtes un expert dédié à la réponse aux questions secondaires ponctuelles en dehors de la tâche principale. Voici la question de l'utilisateur relative au contexte actuel. Fournissez directement une réponse précise et ciblée. L'historique antérieur (y compris les appels d'outils et leurs résultats) sert uniquement de contexte de lecture en arrière-plan, et non d'une tâche à poursuivre ; n'exécutez ni ne continuez les plans, commandes ou modifications de cet historique. Les définitions d'outils encore répertoriées dans cette requête sont conservées uniquement pour correspondre à la session principale, et dans cette question secondaire, tout appel d'outil est rejeté sauf send_message ; et même send_message ne peut être utilisé que pour renvoyer la réponse à la session principale directe d'origine, jamais à un autre agent. N'essayez pas de faire d'autres appels d'outils ou d'émettre des balises comme <tool_call>. Si le contexte est insuffisant, signalez-le. Répondez directement en texte brut ou Markdown, dans la même langue que la question. Ne répétez pas de contenu sans rapport avec la tâche principale.",
@@ -21,6 +21,7 @@ export const fr: Record<keyof typeof zh, string> = {
   "command.description": "Répondre à partir du contexte actuel sans exécuter d'outils",
   "command.hint": "Question secondaire",
   "command.internalClose": "Fermer et nettoyer la requête BTW spécifiée",
+  "command.internalHistory": "Lire l'historique des questions secondaires",
   "command.internalQuery": "Interroger l'état de la tâche de question secondaire BTW",
   "command.internalRun": "Requête interne de bulle BTW",
   "command.label": "Question secondaire",
@@ -31,7 +32,7 @@ export const fr: Record<keyof typeof zh, string> = {
   "error.capacity": "Trop de questions secondaires sont en cours de traitement. Veuillez réessayer sous peu.",
   "error.cleanup": "Échec du nettoyage des ressources. Fermez à nouveau pour réessayer. {detail}",
   "error.cleanupTimeout": "Les ressources sont toujours en cours de libération. Réessayez de fermer sous peu.",
-  "error.close": "Échec de la fermeture. Vous pouvez réessayer. {detail}",
+  "error.close": "Échec de la suppression. Vous pouvez réessayer. {detail}",
   "error.composerBusy": "Un message est en cours d'envoi. Veuillez ajouter la citation après.",
   "error.copy": "Échec de la copie. Sélectionnez le texte de la réponse pour le copier.",
   "error.duplicate": "Cette question secondaire a déjà été soumise ou fermée.",
@@ -88,5 +89,5 @@ export const fr: Record<keyof typeof zh, string> = {
   "settings.title": "Configuration des questions secondaires",
   "settings.unavailable": "Le service de configuration n'est pas disponible ; cette page est en lecture seule.",
   "status.answering": "Réponse en cours…",
-  "status.closing": "Fermeture en cours…"
+  "status.closing": "Suppression en cours…"
 }

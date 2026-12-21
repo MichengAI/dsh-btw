@@ -33,11 +33,25 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
     pt,
   }
 
-  const expectedKeyCount = 87
+  const expectedKeyCount = 88
   const zhKeys = Object.keys(zh).sort()
 
   it(`中文基线字典恰好包含 ${expectedKeyCount} 个键`, () => {
     expect(zhKeys).toHaveLength(expectedKeyCount)
+  })
+
+  it('删除语义与旁问历史命令文案在 8 门语言中均已提供', () => {
+    for (const [lang, dict] of Object.entries(allLocales)) {
+      expect(dict['command.internalHistory'], `语言 ${lang} 缺少旁问历史命令文案`).toBeTruthy()
+      expect(dict['action.close'], `语言 ${lang} 缺少删除按钮文案`).toBeTruthy()
+      expect(dict['action.retryClose'], `语言 ${lang} 缺少重试删除文案`).toBeTruthy()
+      expect(dict['status.closing'], `语言 ${lang} 缺少删除中状态文案`).toBeTruthy()
+      expect(dict['error.close'], `语言 ${lang} 缺少删除失败文案`).toContain('{detail}')
+    }
+    expect(zh['action.close']).toBe('删除旁问')
+    expect(en['action.close']).toBe('Delete side question')
+    expect(zh['command.internalHistory']).toBe('读取旁问历史')
+    expect(en['command.internalHistory']).toBe('Read side-question history')
   })
 
   it('LOCALE_DICTIONARIES 常量导出并精确覆盖全部 8 门语言', () => {

@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const ja: Record<keyof typeof zh, string> = {
-  "action.close": "サイド質問を閉じる",
+  "action.close": "サイド質問を削除",
   "action.collapse": "回答を折りたたむ",
   "action.copied": "コピー完了",
   "action.copiedCode": "コードをコピーしました",
   "action.copy": "回答をコピー",
   "action.copyCode": "コードをコピー",
   "action.expand": "回答を展開",
-  "action.retryClose": "終了を再試行",
+  "action.retryClose": "削除を再試行",
   "action.stop": "回答を停止",
   "agent.name": "サイド質問エキスパート",
   "agent.promptPrefix": "あなたはサイド質問の回答に特化した独立したエキスパートであり、これはメインタスク外の単発のサイド質問です。以下は現在のコンテキストに関するユーザーの質問です。的確かつ正確な回答を直接提供してください。以前の会話履歴（ツール呼び出しとその結果を含む）は読み取り専用の背景参照に過ぎず、継続すべきタスクではありません。履歴内の計画、コマンド、コード変更を実行したり続行したりしないでください。リクエスト内に残っているツール定義はメインセッションとの整合性を保つためのものであり、今回のサイド質問では send_message 以外のツール呼び出しはすべて拒否されます。また send_message も、このサイド質問が属する直接のメインセッションに回答を返送するためにのみ使用でき、他のエージェントに送信することはできません。<tool_call> などの呼び出しタグを出力したり、他のツールを呼び出そうとしたりすることは固く禁じられています。情報が不足している場合はその旨を説明し、プレーンテキストまたは Markdown で直接回答してください。質問と同じ言語で回答し、無関係なメインセッションの内容を繰り返さないでください。",
@@ -21,6 +21,7 @@ export const ja: Record<keyof typeof zh, string> = {
   "command.description": "現在のコンテキストに基づいて回答（ツールは実行しません）",
   "command.hint": "サイド質問の内容",
   "command.internalClose": "指定された BTW リクエストを終了してクリーンアップ",
+  "command.internalHistory": "サイド質問履歴を読み取る",
   "command.internalQuery": "BTW サイド質問タスクの状態を照会",
   "command.internalRun": "BTW バブル内部リクエスト",
   "command.label": "サイド質問",
@@ -31,7 +32,7 @@ export const ja: Record<keyof typeof zh, string> = {
   "error.capacity": "処理中のサイド質問が多すぎます。しばらくしてから再試行してください。",
   "error.cleanup": "リソースの解放に失敗しました。もう一度閉じて再試行してください。{detail}",
   "error.cleanupTimeout": "リソースの解放がまだ完了していません。しばらくしてから終了を再試行してください。",
-  "error.close": "終了に失敗しました。再試行できます。{detail}",
+  "error.close": "削除に失敗しました。再試行できます。{detail}",
   "error.composerBusy": "メッセージを送信中です。完了後に引用を追加してください。",
   "error.copy": "コピーに失敗しました。回答テキストを手動で選択してコピーしてください。",
   "error.duplicate": "このサイド質問は既に送信済みか終了しています。",
@@ -88,5 +89,5 @@ export const ja: Record<keyof typeof zh, string> = {
   "settings.title": "サイド質問の設定",
   "settings.unavailable": "設定サービスは利用できません。現在は閲覧のみ可能です。",
   "status.answering": "回答中…",
-  "status.closing": "終了処理中…"
+  "status.closing": "削除中…"
 }

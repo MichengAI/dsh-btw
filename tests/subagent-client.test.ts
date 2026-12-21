@@ -416,11 +416,113 @@ it('所有查询通道持续网络报错且达到连续失败上限时，判定�
   }
 })
 
+it('历史传输优先读取只读 HTTP 路由并过滤无效记录', async () => {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      exchanges: [
+        { id: 'old-1', question: '旧问题', answer: '旧回答' },
+        { id: 2, question: '坏记录', answer: '坏' },
+        null,
+        { id: 'old-2', question: '缺答案' },
+      ],
+    }),
+  }))
+  const h = await setup()
+  ;(window as any).fetch = fetchMock
+  try {
+    const store = h.store()
+    await store.refreshHistory('s 1', true)
+    expect(fetchMock).toHaveBeenCalledWith('/api/michengai-btw/history?session=s%201', { cache: 'no-store' })
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(store.getSnapshot()).toMatchObject([{ id: 'old-1', sessionId: 's 1', question: '旧问题', answer: '旧回答', phase: 'done' }])
+    expect(store.getSnapshot()).toHaveLength(1)
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('历史路由不可用时首帧回退 btw-history 命令回填，后续刷新不再回退', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 404 })
+  const h = await setup()
+  ;(window as any).fetch = fetchMock
+  try {
+    h.execute.mockImplementation(async (_session: string, line: string) => {
+      if (line === '/btw-history') {
+        return {
+          ok: true,
+          value: {
+            result: {
+              kind: 'success',
+              text: JSON.stringify({
+                exchanges: [
+                  { id: 'old-1', question: '旧问题', answer: '旧回答' },
+                  { id: 42, question: '坏记录', answer: '坏' },
+                ],
+              }),
+            },
+          },
+        }
+      }
+      return { ok: true, value: { result: { kind: 'success', text: '回答' } } }
+    })
+    const store = h.store()
+    await store.refreshHistory('main', true)
+    expect(fetchMock).toHaveBeenCalledWith('/api/michengai-btw/history?session=main', { cache: 'no-store' })
+    expect(h.execute).toHaveBeenCalledWith('main', '/btw-history', [], undefined)
+    expect(store.getSnapshot()).toMatchObject([{ id: 'old-1', sessionId: 'main', question: '旧问题', answer: '旧回答', phase: 'done' }])
+    expect(store.getSnapshot()).toHaveLength(1)
+
+    h.execute.mockClear()
+    await expect(store.refreshHistory('main', false)).rejects.toThrow('HTTP 404')
+    expect(h.execute).not.toHaveBeenCalled()
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('历史命令回退返回错误或无效 JSON 时不回填气泡', async () => {
+  const fetchMock = vi.fn().mockRejectedValue(new Error('Network dead'))
+  const h = await setup()
+  ;(window as any).fetch = fetchMock
+  try {
+    const store = h.store()
+    h.execute.mockResolvedValueOnce({ ok: true, value: { result: { kind: 'error', text: '读取失败' } } })
+    await expect(store.refreshHistory('main', true)).rejects.toThrow('读取失败')
+    expect(store.getSnapshot()).toEqual([])
+
+    h.execute.mockResolvedValueOnce({ ok: true, value: { result: { kind: 'success', text: 'not-json' } } })
+    await expect(store.refreshHistory('main', true)).rejects.toThrow(/Network connection lost|网络连接中断/)
+    expect(store.getSnapshot()).toEqual([])
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('显式删除气泡发送带 forget 的 JSON 关闭命令，普通关闭保持纯 id', async () => {
+  const h = await setup()
+  try {
+    const store = h.store()
+    const id = await store.ask('main', '问题1')
+    await tick()
+    await store.close(id, true)
+    expect(h.execute).toHaveBeenCalledWith('main', `/btw-close ${JSON.stringify({ id, forget: true })}`, [], undefined)
+
+    const second = await store.ask('main', '问题2')
+    await tick()
+    await store.close(second)
+    expect(h.execute).toHaveBeenLastCalledWith('main', `/btw-close ${second}`, [], undefined)
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
 it('conversation.chat.commandview 槽覆盖所有内部命令且返回 null，防止渲染通用命令卡片', async () => {
   const h = await setup()
   try {
-    expect([...h.commandViews.keys()].sort()).toEqual(['btw-close', 'btw-query', 'btw-run'])
-    for (const key of ['btw-close', 'btw-query', 'btw-run']) {
+    expect([...h.commandViews.keys()].sort()).toEqual(['btw-close', 'btw-history', 'btw-query', 'btw-run'])
+    for (const key of ['btw-close', 'btw-history', 'btw-query', 'btw-run']) {
       expect(h.commandViews.get(key)!()).toBeNull()
     }
   } finally {

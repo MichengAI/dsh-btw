@@ -20,6 +20,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -79,8 +80,67 @@ it('复制保留原始 Markdown；折叠、展开和关闭可操作', async () =
   expect(container.querySelector('button[title="Copied"]')).not.toBeNull()
   await click('Collapse answer')
   expect(toggle).toHaveBeenCalledOnce()
-  await click('Close side question')
+  await click('Delete side question')
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('页面重新挂载时从服务端历史回填已完成气泡', async () => {
+  const transport = {
+    run: vi.fn(),
+    close: vi.fn(async () => ({ kind: 'success' as const, text: '' })),
+    history: vi.fn(async () => [{ id: 'old-1', question: '旧旁问', answer: '旧回答' }]),
+  }
+  const store = new BubbleStore(transport, translate('en'))
+  await act(async () => {
+    root.render(React.createElement(BubbleDock, { store, sessionId: 'reload-session', t: translate('en') }))
+    await new Promise(resolve => setImmediate(resolve))
+  })
+  expect(container.querySelectorAll('.btw-bubble')).toHaveLength(1)
+  expect(container.textContent).toContain('旧旁问')
+  expect(container.textContent).toContain('旧回答')
+  expect(transport.history).toHaveBeenCalledWith('reload-session', true)
+})
+
+it('Dock 定时、可见性与聚焦刷新历史，卸载后停止监听', async () => {
+  vi.useFakeTimers()
+  const transport = {
+    run: vi.fn(),
+    close: vi.fn(async () => ({ kind: 'success' as const, text: '' })),
+    history: vi.fn(async () => []),
+  }
+  const store = new BubbleStore(transport, translate('en'))
+  const refresh = vi.spyOn(store, 'refreshHistory').mockResolvedValue()
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  try {
+    await act(async () => root.render(React.createElement(BubbleDock, { store, sessionId: 'poll-session', t: translate('en') })))
+    expect(refresh).toHaveBeenCalledWith('poll-session', true)
+    refresh.mockClear()
+
+    await act(async () => { vi.advanceTimersByTime(5_000) })
+    expect(refresh).toHaveBeenCalledWith('poll-session', false)
+    refresh.mockClear()
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenNthCalledWith(1, 'poll-session', false)
+    expect(refresh).toHaveBeenNthCalledWith(2, 'poll-session', false)
+    refresh.mockClear()
+
+    await act(async () => root.render(React.createElement(React.Fragment)))
+    await act(async () => {
+      vi.advanceTimersByTime(10_000)
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(refresh).not.toHaveBeenCalled()
+  } finally {
+    if (descriptor) Object.defineProperty(document, 'visibilityState', descriptor)
+    else delete (document as { visibilityState?: unknown }).visibilityState
+  }
 })
 
 it('BubbleDock 真实生命周期：新气泡自动展开老气泡折叠、手动操作后新气泡仍夺回焦点、关闭展开项回落最新', async () => {
@@ -147,8 +207,10 @@ it('BubbleDock 真实生命周期：新气泡自动展开老气泡折叠、手�
   expect(container.querySelectorAll('.btw-actions button[aria-expanded="true"]')).toHaveLength(0)
 
   // 关闭第 4 个气泡：由于用户刚才选择的是全部收起，关闭后不应擅自把第 3 个弹开
-  const closeBtn4 = cards4[3]?.querySelector<HTMLButtonElement>('button[aria-label="Close side question"]')
+  const fourthId = store.getSnapshot()[3]?.id
+  const closeBtn4 = cards4[3]?.querySelector<HTMLButtonElement>('button[aria-label="Delete side question"]')
   await act(async () => closeBtn4!.click())
+  expect(transport.close).toHaveBeenCalledWith(sessionId, fourthId, true)
   const cardsAfterClose = container.querySelectorAll('.btw-bubble')
   expect(cardsAfterClose).toHaveLength(3)
   expect(container.querySelectorAll('.btw-actions button[aria-expanded="true"]')).toHaveLength(0)

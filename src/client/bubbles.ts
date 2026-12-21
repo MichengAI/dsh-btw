@@ -1,4 +1,4 @@
-import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, type SideResult } from '../shared'
+import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, type SideExchange, type SideResult } from '../shared'
 import { translate, type BtwTranslate } from '../locales'
 
 const MAX_BUBBLES_PER_SESSION = 20
@@ -24,7 +24,8 @@ export interface Bubble {
 }
 export interface SideTransport {
   run(session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult>
-  close(session: string, id: string): Promise<SideResult>
+  close(session: string, id: string, forget?: boolean): Promise<SideResult>
+  history?(session: string, allowCommandFallback?: boolean): Promise<readonly SideExchange[]>
 }
 
 /** 宿主在进入 handler 前明确拒绝启动；没有后台任务需要清理。 */
@@ -40,6 +41,7 @@ export class BubbleStore {
   private readonly runEnd = new Map<string, 'pending' | 'success' | 'not-started' | 'aborted' | 'failed'>()
   private readonly closeFenced = new Set<string>()
   private readonly admitting = new Set<string>()
+  private readonly historySeq = new Map<string, number>()
   private disposed = false
   constructor(private readonly transport: SideTransport, private readonly t: BtwTranslate = translate()) {}
   getSnapshot = (): readonly Bubble[] => this.snapshot
@@ -61,7 +63,7 @@ export class BubbleStore {
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
         // 先确认关闭再接收；传输挂起时有界返回，后续关闭仍由原 Promise 接管。
-        await Promise.race([this.close(oldest.id), new Promise<never>((_, reject) => {
+        await Promise.race([this.close(oldest.id, true), new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error(this.t('error.bubbleCapacity'))), 5_000)
         })])
       } finally {
@@ -80,6 +82,7 @@ export class BubbleStore {
     void Promise.resolve().then(() => reference === undefined ? this.transport.run(sessionId, id, question, controller.signal) : this.transport.run(sessionId, id, question, controller.signal, reference)).then(result => {
       if (result.kind === 'success') {
         this.runEnd.set(id, 'success')
+        this.invalidateHistory(sessionId)
         if (!this.snapshot.some(item => item.id === id)) return
         const failedClose = this.closeFenced.has(id) || Boolean(this.snapshot.find(item => item.id === id)?.closeFailed)
         this.update(id, { phase: failedClose ? 'error' : this.closing.has(id) ? 'closing' : 'done', answer: result.text, ...(failedClose ? {} : { error: undefined }) })
@@ -113,15 +116,18 @@ export class BubbleStore {
     return id
   }
 
-  close(id: string): Promise<void> {
+  close(id: string, forget = false): Promise<void> {
     const existing = this.closing.get(id)
     if (existing) return existing
     const item = this.snapshot.find(bubble => bubble.id === id)
     if (!item) return Promise.resolve()
     if (this.notStarted.has(id)) { this.remove(id); return Promise.resolve() }
+    this.invalidateHistory(item.sessionId)
     this.update(id, { phase: 'closing', error: undefined, closeFailed: false })
     this.active.get(id)?.abort()
-    const operation = Promise.resolve().then(() => this.transport.close(item.sessionId, id)).then(result => {
+    const operation = Promise.resolve().then(() => forget
+      ? this.transport.close(item.sessionId, id, true)
+      : this.transport.close(item.sessionId, id)).then(result => {
       if (result.kind === 'error') throw new Error(result.text)
       this.remove(id)
     }).catch(error => {
@@ -141,6 +147,41 @@ export class BubbleStore {
   async dispose(): Promise<void> {
     this.disposed = true
     await Promise.all(this.snapshot.map(item => this.close(item.id)))
+  }
+
+  private invalidateHistory(sessionId: string): void {
+    this.historySeq.set(sessionId, (this.historySeq.get(sessionId) ?? 0) + 1)
+  }
+
+  /** 以服务端历史为唯一真源回填；回答中、关闭中和错误提示的本地气泡保留到各自结束。 */
+  async refreshHistory(sessionId: string, allowCommandFallback = false): Promise<void> {
+    if (this.disposed || this.transport.history === undefined) return
+    const seq = (this.historySeq.get(sessionId) ?? 0) + 1
+    this.historySeq.set(sessionId, seq)
+    const exchanges = await this.transport.history(sessionId, allowCommandFallback)
+    if (this.disposed || this.historySeq.get(sessionId) !== seq) return
+    this.hydrate(sessionId, exchanges)
+  }
+
+  private hydrate(sessionId: string, exchanges: readonly SideExchange[]): void {
+    const byId = new Map(exchanges.map(exchange => [exchange.id, exchange]))
+    const current = this.snapshot.filter(item => item.sessionId === sessionId)
+    // 错误提示不是模型历史，但属于尚未处理的本地状态，刷新时保留。
+    const local = current.filter(item => (item.phase === 'answering' || item.phase === 'closing' || item.phase === 'error') && !byId.has(item.id))
+    const hydrated = exchanges.map(exchange => {
+      const existing = current.find(item => item.id === exchange.id)
+      if (existing?.closeFailed) return { ...existing, question: exchange.question, answer: exchange.answer }
+      return {
+        id: exchange.id,
+        sessionId,
+        question: exchange.question,
+        answer: exchange.answer,
+        phase: 'done' as const,
+      }
+    })
+    const next = [...this.snapshot.filter(item => item.sessionId !== sessionId), ...hydrated, ...local]
+    if (JSON.stringify(next) === JSON.stringify(this.snapshot)) return
+    this.publish(next)
   }
   private dropIfCloseCannotFinish(id: string): void {
     if (!this.closeFenced.has(id)) return

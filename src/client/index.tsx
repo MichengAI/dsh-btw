@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MessageCircle } from 'lucide-react'
-import { CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, INTERNAL_COMMANDS, JOB_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND, type SideJobStatus, type SideResult } from '../shared'
+import { CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, HISTORY_COMMAND, HISTORY_ROUTE_PATH, INTERNAL_COMMANDS, JOB_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND, type SideExchange, type SideJobStatus, type SideResult } from '../shared'
 import { BubbleStore, SideRequestNotStartedError } from './bubbles'
 import { BubbleDock } from './BubbleView'
 import { QuoteStore } from './quotes'
@@ -138,6 +138,41 @@ export function apply(ctx: Context): void {
     return { kind: response.value.result.kind, text: response.value.result.text ?? '' }
   }
 
+  const parseHistory = (value: unknown): readonly SideExchange[] => {
+    if (!Array.isArray(value)) return []
+    return value.flatMap(item => {
+      if (typeof item !== 'object' || item === null) return []
+      const row = item as Record<string, unknown>
+      if (typeof row.id !== 'string' || typeof row.question !== 'string' || typeof row.answer !== 'string') return []
+      return [{ id: row.id, question: row.question, answer: row.answer }]
+    })
+  }
+
+  const fetchHistory = async (session: string, allowCommandFallback = false): Promise<readonly SideExchange[]> => {
+    let lastError: Error | undefined
+    if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+      try {
+        const response = await window.fetch(`${HISTORY_ROUTE_PATH}?session=${encodeURIComponent(session)}`, { cache: 'no-store' })
+        if (response.ok) {
+          const data = await response.json() as { exchanges?: unknown }
+          return parseHistory(data.exchanges)
+        }
+        lastError = new Error(`HTTP ${response.status}`)
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error))
+      }
+    }
+    if (!allowCommandFallback) throw lastError ?? new Error(t('error.network'))
+    const result = await execute(session, `/${HISTORY_COMMAND}`)
+    if (result.kind === 'error') throw new Error(result.text)
+    try {
+      const data = JSON.parse(result.text) as { exchanges?: unknown }
+      return parseHistory(data.exchanges)
+    } catch {
+      throw new Error(t('error.network'))
+    }
+  }
+
   const pollResult = async (session: string, id: string, signal: AbortSignal): Promise<SideResult> => {
     const startTime = Date.now()
     let delay = 50
@@ -232,7 +267,8 @@ export function apply(ctx: Context): void {
 
   const store = new BubbleStore({
     run: (session, id, question, signal, reference) => runWithRecovery(session, id, question, signal, reference),
-    close: (session, id) => execute(session, `/${CLOSE_COMMAND} ${id}`),
+    close: (session, id, forget) => execute(session, `/${CLOSE_COMMAND} ${forget ? JSON.stringify({ id, forget: true }) : id}`),
+    history: (session, allowCommandFallback) => fetchHistory(session, allowCommandFallback),
   }, t)
   const quoteStore = new QuoteStore()
 

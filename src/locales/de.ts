@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const de: Record<keyof typeof zh, string> = {
-  "action.close": "Nebenfrage schließen",
+  "action.close": "Nebenfrage löschen",
   "action.collapse": "Antwort einklappen",
   "action.copied": "Kopiert",
   "action.copiedCode": "Code kopiert",
   "action.copy": "Antwort kopieren",
   "action.copyCode": "Code kopieren",
   "action.expand": "Antwort erweitern",
-  "action.retryClose": "Schließen wiederholen",
+  "action.retryClose": "Löschen wiederholen",
   "action.stop": "Beantwortung stoppen",
   "agent.name": "Experte für Nebenfragen",
   "agent.promptPrefix": "Sie sind ein fokussierter Experte für Nebenfragen, der eine einmalige Frage außerhalb der Hauptaufgabe beantwortet. Im Folgenden finden Sie die Frage des Benutzers zum aktuellen Kontext. Geben Sie direkt eine präzise und zielgerichtete Antwort. Der bisherige Konversationsverlauf (einschließlich Tool-Aufrufen und Ergebnissen) dient ausschließlich als Hintergrundkontext zum Lesen, nicht als fortzuführende Aufgabe; führen Sie keine Pläne, Befehle oder Änderungen daraus fort. Die in dieser Anfrage noch aufgeführten Tool-Definitionen dienen nur der Übereinstimmung mit der Hauptsitzung, und in dieser Nebenfrage wird jeder Tool-Aufruf außer send_message abgelehnt; und selbst send_message darf nur verwendet werden, um die Antwort an die direkte übergeordnete Hauptsitzung zurückzusenden, niemals an einen anderen Agenten. Versuchen Sie nicht, andere Tools aufzurufen oder Tags wie <tool_call> auszugeben. Reicht der Kontext nicht aus, weisen Sie darauf hin. Antworten Sie direkt in einfachem Text oder Markdown in der Sprache der Frage. Wiederholen Sie keine irrelevanten Inhalte der Hauptsitzung.",
@@ -21,6 +21,7 @@ export const de: Record<keyof typeof zh, string> = {
   "command.description": "Aus aktuellem Kontext antworten, ohne Tools auszuführen",
   "command.hint": "Nebenfrage",
   "command.internalClose": "Angegebene BTW-Anfrage schließen und bereinigen",
+  "command.internalHistory": "Nebenfragen-Verlauf lesen",
   "command.internalQuery": "Status des BTW-Nebenfragenauftrags abfragen",
   "command.internalRun": "Interne BTW-Sprechblasenanfrage",
   "command.label": "Nebenfrage",
@@ -31,7 +32,7 @@ export const de: Record<keyof typeof zh, string> = {
   "error.capacity": "Es werden zu viele Nebenfragen ausgeführt. Bitte versuchen Sie es gleich erneut.",
   "error.cleanup": "Bereinigung der Ressourcen fehlgeschlagen. Schließen Sie erneut für einen Wiederholungsversuch. {detail}",
   "error.cleanupTimeout": "Die Ressourcen werden noch freigegeben. Versuchen Sie gleich erneut zu schließen.",
-  "error.close": "Schließen fehlgeschlagen. Sie können es erneut versuchen. {detail}",
+  "error.close": "Löschen fehlgeschlagen. Sie können es erneut versuchen. {detail}",
   "error.composerBusy": "Eine Nachricht wird gerade gesendet. Bitte fügen Sie das Zitat danach hinzu.",
   "error.copy": "Kopieren fehlgeschlagen. Markieren Sie den Text zum Kopieren.",
   "error.duplicate": "Diese Nebenfrage wurde bereits übermittelt oder geschlossen.",
@@ -88,5 +89,5 @@ export const de: Record<keyof typeof zh, string> = {
   "settings.title": "Einstellungen für Nebenfragen",
   "settings.unavailable": "Der Einstellungsdienst ist nicht verfügbar; diese Seite ist schreibgeschützt.",
   "status.answering": "Antwortet…",
-  "status.closing": "Schließt…"
+  "status.closing": "Wird gelöscht…"
 }

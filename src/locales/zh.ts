@@ -1,13 +1,13 @@
 import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } from '../limits'
 export const zh = {
-  "action.close": "关闭旁问",
+  "action.close": "删除旁问",
   "action.collapse": "折叠回答",
   "action.copied": "已复制",
   "action.copiedCode": "已复制代码",
   "action.copy": "复制回答",
   "action.copyCode": "复制代码",
   "action.expand": "展开回答",
-  "action.retryClose": "重试关闭",
+  "action.retryClose": "重试删除",
   "action.stop": "停止回答",
   "agent.name": "旁问专家",
   "agent.promptPrefix": "你是专注解答旁问的独立专家，这是主任务之外的一次性旁问。以下是用户针对当前上下文提出的问题，请直接给出专注、准确的回答；先前会话历史（包括任何工具调用及其结果）仅作为只读理解背景的参考，不是需要你继续执行的任务，不要执行或继续历史中的计划、命令和修改。请求中仍列出的工具定义只为与主会话保持一致，本次旁问中除 send_message 之外任何工具调用都会被拒绝；而 send_message 也只能用来把答案发回本旁问所属的直接主会话，不能发给任何其他代理。严禁尝试发起其它工具调用或输出 <tool_call> 等调用标记，信息不足时直接说明，请直接使用纯文字或 Markdown 给出最终回答。回答语言与问题一致，不要在回答中重复无关的主会话内容。",
@@ -19,17 +19,18 @@ export const zh = {
   "command.description": "根据当前上下文回答，不执行工具",
   "command.hint": "旁问内容",
   "command.internalClose": "关闭并清理指定 BTW 请求",
+  "command.internalHistory": "读取旁问历史",
   "command.internalQuery": "查询 BTW 旁问任务状态",
   "command.internalRun": "BTW 气泡内部请求",
   "command.label": "旁问",
   "error.attachments": "旁问只接受文字，图片和文件仍保留在输入框中。",
   "error.backend": "BTW 后端尚未启用，请检查插件配置。",
-  "error.bubbleCapacity": "当前会话的旁问气泡已达上限，请先关闭旧气泡；关闭失败的气泡可重试。",
+  "error.bubbleCapacity": "当前会话的旁问气泡已达上限，请先删除旧气泡；删除失败的气泡可重试。",
   "error.cancelled": "旁问已取消。",
   "error.capacity": "正在处理的旁问较多，请稍后重试。",
   "error.cleanup": "资源清理失败，请再次关闭重试。{detail}",
   "error.cleanupTimeout": "资源释放仍未完成，请稍后重试关闭。",
-  "error.close": "关闭失败，可重试。{detail}",
+  "error.close": "删除失败，可重试。{detail}",
   "error.composerBusy": "消息正在提交，请稍后再添加引用。",
   "error.copy": "复制失败，请选择回答文字复制。",
   "error.duplicate": "该旁问已提交或已关闭。",
@@ -86,5 +87,5 @@ export const zh = {
   "settings.title": "旁问配置",
   "settings.unavailable": "设置服务不可用，当前只能查看。",
   "status.answering": "正在回答…",
-  "status.closing": "正在关闭…"
+  "status.closing": "正在删除…"
 } as const

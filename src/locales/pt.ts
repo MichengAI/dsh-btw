@@ -2,14 +2,14 @@ import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, MAX_TOTAL_QUOTES_LENGTH } fr
 import type { zh } from './zh'
 
 export const pt: Record<keyof typeof zh, string> = {
-  "action.close": "Fechar pergunta secundária",
+  "action.close": "Excluir pergunta secundária",
   "action.collapse": "Recolher resposta",
   "action.copied": "Copiado",
   "action.copiedCode": "Código copiado",
   "action.copy": "Copiar resposta",
   "action.copyCode": "Copiar código",
   "action.expand": "Expandir resposta",
-  "action.retryClose": "Tentar fechar novamente",
+  "action.retryClose": "Tentar excluir novamente",
   "action.stop": "Parar resposta",
   "agent.name": "Especialista em perguntas secundárias",
   "agent.promptPrefix": "Você é um especialista dedicado a responder perguntas secundárias pontuais fora da tarefa principal. A seguir está a pergunta do usuário com base no contexto atual. Forneça diretamente uma resposta focada e precisa. O histórico anterior da conversa (incluindo chamadas de ferramentas e seus resultados) serve apenas como contexto de leitura em segundo plano, não como uma tarefa a continuar; não execute nem continue planos, comandos ou modificações desse histórico. As definições de ferramentas ainda listadas nesta solicitação são mantidas apenas para corresponder à sessão principal e, nesta pergunta secundária, todas as chamadas de ferramentas são rejeitadas, exceto send_message; e mesmo send_message só pode ser usado para enviar a resposta de volta à sessão principal direta de origem, nunca para qualquer outro agente. É estritamente proibido tentar invocar outras ferramentas ou gerar tags como <tool_call>. Se as informações forem insuficientes, informe diretamente. Responda diretamente em texto simples ou Markdown, no mesmo idioma da pergunta. Não repita conteúdo irrelevante da sessão principal.",
@@ -21,6 +21,7 @@ export const pt: Record<keyof typeof zh, string> = {
   "command.description": "Responder com base no contexto atual sem executar ferramentas",
   "command.hint": "Conteúdo da pergunta secundária",
   "command.internalClose": "Fechar e limpar a solicitação BTW especificada",
+  "command.internalHistory": "Ler o histórico de perguntas secundárias",
   "command.internalQuery": "Consultar status da tarefa de pergunta secundária BTW",
   "command.internalRun": "Solicitação interna de balão BTW",
   "command.label": "Pergunta secundária",
@@ -31,7 +32,7 @@ export const pt: Record<keyof typeof zh, string> = {
   "error.capacity": "Há muitas perguntas secundárias em andamento. Tente novamente em breve.",
   "error.cleanup": "Falha na limpeza de recursos. Feche novamente para tentar. {detail}",
   "error.cleanupTimeout": "Os recursos ainda estão sendo liberados. Tente fechar novamente em breve.",
-  "error.close": "Falha ao fechar. É possível tentar novamente. {detail}",
+  "error.close": "Falha ao excluir. É possível tentar novamente. {detail}",
   "error.composerBusy": "Uma mensagem está sendo enviada. Adicione a citação depois.",
   "error.copy": "Falha ao copiar. Selecione o texto da resposta para copiá-lo.",
   "error.duplicate": "Esta pergunta secundária já foi enviada ou fechada.",
@@ -88,5 +89,5 @@ export const pt: Record<keyof typeof zh, string> = {
   "settings.title": "Configurações de perguntas secundárias",
   "settings.unavailable": "O serviço de configurações não está disponível; esta página é somente leitura.",
   "status.answering": "Respondendo…",
-  "status.closing": "Fechando…"
+  "status.closing": "Excluindo…"
 }
