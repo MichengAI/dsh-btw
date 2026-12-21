@@ -37,3 +37,23 @@ export declare const MAX_OPEN_TURN_ITEM_LENGTH = 800;
  */
 export declare const MAX_TOOL_NAME_LENGTH = 120;
 export declare const MAX_PROMPT_LENGTH = 8000;
+/**
+ * 同一主会话的短期旁问记忆上限（仅驻留内存，重启清空，不写入主会话日志）：
+ * - MAX_SIDE_HISTORY_EXCHANGES: 每个主会话最多保留最近 20 组已成功非空问答
+ * - MAX_SIDE_HISTORY_QUESTION_LENGTH / MAX_SIDE_HISTORY_ANSWER_LENGTH: 单条问答截断上限
+ * - MAX_SIDE_HISTORY_SESSION_CHARS: 单会话保留字符总量上限，超限淘汰最旧问答
+ * - MAX_SIDE_HISTORY_PROMPT_CHARS: 单次注入提示词的历史总字符上限，优先保留最新问答与当前轮次
+ * - MAX_SIDE_HISTORY_SESSIONS / SIDE_HISTORY_TTL_MS: 全局会话数量上限（LRU）与过期时间
+ */
+export declare const MAX_SIDE_HISTORY_EXCHANGES = 20;
+export declare const MAX_SIDE_HISTORY_QUESTION_LENGTH = 2000;
+export declare const MAX_SIDE_HISTORY_ANSWER_LENGTH = 4000;
+export declare const MAX_SIDE_HISTORY_SESSION_CHARS = 24000;
+export declare const MAX_SIDE_HISTORY_PROMPT_CHARS = 12000;
+export declare const MAX_SIDE_HISTORY_SESSIONS = 256;
+export declare const SIDE_HISTORY_TTL_MS: number;
+/** 旁问回传主会话的单条反馈正文字符上限。 */
+export declare const MAX_FEEDBACK_LENGTH = 16000;
+/** 待确认回传预览的有效期（毫秒）：超时自动失效，防止陈旧回传被误发。 */
+export declare const PENDING_REPLY_TTL_MS: number;
+export declare const MAX_PENDING_REPLIES = 256;

@@ -5,8 +5,21 @@ import { normalizeLocale, translate, type BtwLocale } from './locales'
 export const RUN_COMMAND = 'btw-run'
 export const CLOSE_COMMAND = 'btw-close'
 export const QUERY_COMMAND = 'btw-query'
-export const INTERNAL_COMMANDS = [RUN_COMMAND, CLOSE_COMMAND, QUERY_COMMAND] as const
+export const HISTORY_COMMAND = 'btw-history'
+export const CLEAR_HISTORY_COMMAND = 'btw-clear'
+export const REPLY_CONFIRM_COMMAND = 'btw-reply-confirm'
+export const REPLY_CANCEL_COMMAND = 'btw-reply-cancel'
+export const INTERNAL_COMMANDS = [
+  RUN_COMMAND,
+  CLOSE_COMMAND,
+  QUERY_COMMAND,
+  HISTORY_COMMAND,
+  CLEAR_HISTORY_COMMAND,
+  REPLY_CONFIRM_COMMAND,
+  REPLY_CANCEL_COMMAND,
+] as const
 export const JOB_ROUTE_PATH = '/api/michengai-btw/job'
+export const PENDING_REPLY_ROUTE_PATH = '/api/michengai-btw/pending-reply'
 export const DEFAULT_TIMEOUT_MS = 1_800_000 // 30 分钟兜底看门狗，防长连接死锁占满并发配额
 
 export type SideJobState = 'running' | 'done' | 'not-found'
@@ -14,6 +27,24 @@ export type SideJobState = 'running' | 'done' | 'not-found'
 export interface SideJobStatus {
   state: SideJobState
   result?: SideResult
+  /** 仅布尔标志：表示当前请求存在待确认回传，不包含任何凭据或待发正文。 */
+  hasPendingReply?: true
+}
+
+export interface SideExchange {
+  id: string
+  question: string
+  answer: string
+  /** 原提问是否附带划词引用；长引用原文不写入历史，只留布尔标记。 */
+  hadQuote?: boolean
+}
+
+export interface SideHistoryStatus {
+  count: number
+  maxExchanges: number
+  totalChars?: number
+  maxSessionChars?: number
+  cleared?: number
 }
 
 export interface SideRequest {
@@ -21,11 +52,51 @@ export interface SideRequest {
   question: string
   locale: BtwLocale
   reference?: string
+  /** 客户端为本次旁问生成的高熵一次性凭据（仅驻留内存与不记入日志的命令输入）。 */
+  replyNonce?: string
+}
+
+/** 通过非日志 owner 鉴权通道返回给气泡的预览载荷：绝不含确认凭据。 */
+export interface PendingReplyPreview {
+  readonly id: string
+  readonly target: string
+  readonly targetSessionId: string
+  readonly text: string
+  readonly expiresAt: number
+}
+
+export interface PendingReplyInfo extends PendingReplyPreview {
+  readonly token: string
 }
 
 export interface SideResult {
   kind: 'success' | 'error'
   text: string
+  pendingReply?: PendingReplyInfo
+  /** 仅客户端内存态：回传预览拉取失败时的提示，绝不经服务端命令/日志传输。 */
+  pendingReplyError?: string
+}
+
+/** 内部回传确认/取消命令参数校验：会话始终由宿主提供，客户端只能传递请求 id 与高熵凭据。 */
+export function parseReplyAction(raw: string): { id: string; token: string } {
+  if (raw.length > 512) throw new Error(translate()('error.requestLength'))
+  let value: unknown
+  try { value = JSON.parse(raw) } catch { throw new Error(translate()('error.request')) }
+  if (typeof value !== 'object' || value === null) throw new Error(translate()('error.request'))
+  const record = value as Record<string, unknown>
+  if (typeof record.id !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(record.id)) throw new Error(translate()('error.id'))
+  if (typeof record.token !== 'string' || !/^[a-zA-Z0-9-]{16,128}$/.test(record.token)) throw new Error(translate()('error.request'))
+  return { id: record.id, token: record.token }
+}
+
+/** 校验非日志预览 POST 请求体，确保三要素均合法且不回显输入。 */
+export function parsePendingReplyPreviewRequest(raw: unknown): { session: string; id: string; replyNonce: string } | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const record = raw as Record<string, unknown>
+  if (typeof record.session !== 'string' || !record.session || record.session.length > 200) return undefined
+  if (typeof record.id !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(record.id)) return undefined
+  if (typeof record.replyNonce !== 'string' || !/^[a-zA-Z0-9-]{16,128}$/.test(record.replyNonce)) return undefined
+  return { session: record.session, id: record.id, replyNonce: record.replyNonce }
 }
 
 /** 内部命令使用结构化请求，身份始终由宿主会话提供。 */
@@ -42,7 +113,14 @@ export function parseRequest(raw: string): SideRequest {
   if (typeof request.question !== 'string' || !request.question.trim()) throw new Error(t('error.empty'))
   if (request.question.length > MAX_QUESTION_LENGTH) throw new Error(t('error.length'))
   if (request.reference !== undefined && (typeof request.reference !== 'string' || !request.reference.trim() || request.reference.length > MAX_REFERENCE_LENGTH)) throw new Error(t('error.reference'))
-  return { id: request.id, question: request.question.trim(), locale, ...(request.reference === undefined ? {} : { reference: request.reference as string }) }
+  if (request.replyNonce !== undefined && (typeof request.replyNonce !== 'string' || !/^[a-fA-F0-9]{32,128}$/.test(request.replyNonce))) throw new Error(t('error.request'))
+  return {
+    id: request.id,
+    question: request.question.trim(),
+    locale,
+    ...(request.reference === undefined ? {} : { reference: request.reference as string }),
+    ...(request.replyNonce === undefined ? {} : { replyNonce: request.replyNonce as string }),
+  }
 }
 
 const referenceHeadings: Record<BtwLocale, string> = {

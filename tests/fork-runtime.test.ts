@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
-import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
+import { CLOSE_COMMAND, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND } from '../src/shared'
 import { setupHostSession, setupHostTools } from './host-tools-fixture'
 
 // 仅模型输出可控；AgentLoop、fork、命令、工具限制和生命周期均使用真实宿主。
@@ -101,12 +101,22 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
 it('真实宿主下旁问回传 send_message 只放行直接父会话并防二级子代理越权 "lead"', async () => {
   const ctx = new Context()
   try {
+    const fetchRoutes = new Map<string, { methods: string[]; fetch: (req: Request) => Promise<Response> }>()
+    ctx.provide('connection', {
+      fetch: {
+        register: (route: { path: string; methods: string[]; fetch: (req: Request) => Promise<Response> }) => {
+          fetchRoutes.set(route.path, route)
+          return () => fetchRoutes.delete(route.path)
+        },
+      },
+    })
     new MemoryWorkingDirectory(ctx)
     await setupHostSession(ctx as any)
     for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
     await setupHostTools(ctx as any)
     await ctx.plugin(AgentLoop).await()
-    await ctx.plugin(SubagentRuntime).await()
+    // 该用例专门验证二级子代理（root -> worker -> btw）的防越权回传，需要允许 depth 2。
+    await ctx.plugin(SubagentRuntime, { maxDepth: 2 } as any).await()
     await ctx.plugin(Fork, { providerName: 'fork' }).await()
 
     ctx.provide('sessionQuery', {
@@ -232,15 +242,35 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
     const plugin = ctx.plugin(implementation)
     await plugin.await()
 
-    // 1. 根会话旁问回传验证
-    const resRoot = await ctx.commands.execute(parent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-root-1', question: '根会话要求回传' })}`, [], new AbortController().signal)
+    // 1. 根会话旁问回传验证（必须先预览暂存、未确认前零投递，手动确认后以 agent-message 投递一次）
+    const newNonce = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
+    const queryPreview = async (agent: any, id: string, replyNonce: string) => {
+      const q = JSON.parse(((await ctx.commands.execute(agent, `/${QUERY_COMMAND} ${id}`, [], new AbortController().signal))?.result as any).text)
+      expect(q?.result?.pendingReply).toBeUndefined()
+      if (!q?.hasPendingReply) return undefined
+      const route = fetchRoutes.get(PENDING_REPLY_ROUTE_PATH)!
+      const resp = await route.fetch(new Request(`http://127.0.0.1${PENDING_REPLY_ROUTE_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: agent.id, id, replyNonce }),
+      }))
+      expect(resp.status).toBe(200)
+      const data = await resp.json() as { pendingReply: { id: string; target: string; targetSessionId: string; text: string } }
+      return data.pendingReply
+    }
+    const rootNonce = newNonce()
+    const resRoot = await ctx.commands.execute(parent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-root-1', question: '根会话要求回传', replyNonce: rootNonce })}`, [], new AbortController().signal)
     expect(resRoot?.result).toMatchObject({ kind: 'success', text: '已回传给根会话' })
+    const rootPending = await queryPreview(parent, 'reply-root-1', rootNonce)
+    expect(rootPending?.text).toBe('根结论')
+    expect(delivered).toHaveLength(0)
+    expect(parent.session.snapshotEvents().filter((e: any) => e.type === 'user/message' && JSON.stringify(e.data).includes('根结论'))).toHaveLength(0)
+    const confirmRoot = await ctx.commands.execute(parent, `/${REPLY_CONFIRM_COMMAND} ${JSON.stringify({ id: rootPending!.id, token: rootNonce })}`, [], new AbortController().signal)
+    expect((confirmRoot?.result as any)?.kind).toBe('success')
     await parent.whenIdle()
-    expect(delivered).toHaveLength(1)
-    expect(delivered[0]).toMatchObject({
-      target: isModernSubagent ? 'lead' : 'btw-reply-root',
-      message: '根结论',
-    })
+    const rootRelayed = parent.session.snapshotEvents().find((e: any) => e.type === 'user/message' && JSON.stringify(e.data).includes('根结论')) as any
+    expect(rootRelayed?.data?.source).toMatchObject({ kind: 'agent-message', form: 'relay' })
+    expect(delivered).toHaveLength(0)
 
     // 2. 0.2.2-rc.2+ 二级子代理旁问防越权验证
     if (isModernSubagent) {
@@ -255,13 +285,26 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
       })
       const workerAgent = ctx.agents.get(workerAct.childId)!
       expect(workerAgent).toBeDefined()
-      const resNested = await ctx.commands.execute(workerAgent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-nested-1', question: '二级子代理要求回传' })}`, [], new AbortController().signal)
+      const nestedNonce = newNonce()
+      const resNested = await ctx.commands.execute(workerAgent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-nested-1', question: '二级子代理要求回传', replyNonce: nestedNonce })}`, [], new AbortController().signal)
       expect(resNested?.result).toMatchObject({ kind: 'success', text: '已回传给worker' })
-      // 只有直接发给 worker 的那一次被放行，发给 lead（祖父）被拦下
-      expect(delivered).toHaveLength(2)
-      expect(delivered[1]).toMatchObject({ target: 'worker', message: '直接父结论' })
-      expect(JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])).toContain('直接父结论')
+      const nestedPending = await queryPreview(workerAgent, 'reply-nested-1', nestedNonce)
+      expect(nestedPending?.text).toBe('直接父结论')
+      expect(nestedPending?.target).toBe('worker')
+      // 未确认前 worker 与 parent 均无新消息
+      expect(JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])).not.toContain('直接父结论')
       expect(JSON.stringify(parent.session.deriveMessages())).not.toContain('越权祖父')
+      const confirmNested = await ctx.commands.execute(workerAgent, `/${REPLY_CONFIRM_COMMAND} ${JSON.stringify({ id: nestedPending!.id, token: nestedNonce })}`, [], new AbortController().signal)
+      expect((confirmNested?.result as any)?.kind).toBe('success')
+      // 只有直接发给 worker 的那一次被放行并确认投递，发给 lead（祖父）被拦下。
+      const workerDump = JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])
+      expect(workerDump).toContain('直接父结论')
+      expect(workerDump).not.toContain('越权祖父')
+      expect(JSON.stringify(parent.session.deriveMessages())).not.toContain('越权祖父')
+      const relayedToWorker = [...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()]
+        .find((m: any) => JSON.stringify(m).includes('直接父结论')) as any
+      expect(relayedToWorker?.source).toMatchObject({ kind: 'agent-message', form: 'relay' })
+      expect(delivered).toHaveLength(0)
       releaseWorker()
       await workerAct.result
       await workerAct.dispose()

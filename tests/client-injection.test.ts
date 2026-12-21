@@ -84,7 +84,8 @@ it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async
     expect(draft).toBe('/btw abcdef')
     await claim.submit(draft.slice(claim.token.length), ctx, [])
     await new Promise(resolve => setImmediate(resolve))
-    expect(JSON.parse(execute.mock.calls[1]![1].slice('/btw-run '.length))).toMatchObject({ question: 'abcdef' })
+    const runCalls = execute.mock.calls.filter(call => typeof call[1] === 'string' && call[1].startsWith('/btw-run '))
+    expect(JSON.parse(runCalls[1]![1].slice('/btw-run '.length))).toMatchObject({ question: 'abcdef' })
     await expect(commandUi.matchEnter({ sessionId: 'test-session' }, '/btw 你好', new AbortController().signal, { attachments: 1 })).rejects.toThrow()
     await expect(commandUi.execute({ sessionId: 'test-session' }, '/btw 你好')).resolves.toMatchObject({ kind: 'success' })
     const english = await commandUi.candidates() as { name: string; icon?: unknown }[]

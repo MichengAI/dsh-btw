@@ -33,6 +33,8 @@ export interface AnswerOnlyGuard {
     }): string | undefined;
     own(agent: object): void;
     ownId(id: string): () => void;
+    denyReply(id: string): () => void;
+    isOwned(agent?: AgentIdentity): boolean;
     recognize(session: object, event: SessionEventLike): void;
 }
 /**

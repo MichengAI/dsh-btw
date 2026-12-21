@@ -134,18 +134,46 @@ export function buildOpenTurnDigest(parent: Agent | undefined, maxChars: number 
     const events: readonly SessionEventLike[] | undefined = session?.snapshotEvents?.()
     if (!Array.isArray(events) || events.length === 0 || !hasOpenTurn(events)) return ''
     const start = lastTurnEndIndex(events) + 1
-    const lines: string[] = []
-    let used = 0
+    const rendered: { role: string; text: string }[] = []
     for (const event of events.slice(start)) {
       if (event?.type !== 'user/message' && event?.type !== 'assistant/message' && event?.type !== 'tool/result') continue
       const line = renderMessageLine(event, MAX_OPEN_TURN_ITEM_LENGTH)
       if (line === undefined) continue
-      // 留一个换行符的余量，保证拼接后仍在上限内。
-      if (used + line.length + 1 > maxChars) return [...lines, '…'].join('\n')
-      lines.push(line)
-      used += line.length + 1
+      rendered.push({ role: event.type, text: line })
     }
-    return lines.join('\n')
+    if (rendered.length === 0) return ''
+
+    const full = rendered.map(item => item.text).join('\n')
+    if (full.length <= maxChars) return full
+
+    // 预算不足时优先保留本轮首条用户提问与尾部最新进展（工具调用/结果），中间用省略号标记。
+    const firstUserIndex = rendered.findIndex(item => item.role === 'user/message')
+    const head = firstUserIndex === -1 ? undefined : rendered[firstUserIndex]!.text
+    const tailPool = rendered.slice(firstUserIndex === -1 ? 0 : firstUserIndex + 1)
+    const ellipsis = '…'
+    const clippedHead = head === undefined
+      ? ''
+      : (head.length <= maxChars ? head : `${head.slice(0, Math.max(0, maxChars - 1))}${ellipsis}`)
+    const separatorReserve = clippedHead ? `\n${ellipsis}\n`.length : `${ellipsis}\n`.length
+    let remaining = Math.max(0, maxChars - clippedHead.length - separatorReserve)
+    const tail: string[] = []
+    for (let i = tailPool.length - 1; i >= 0; i--) {
+      const line = tailPool[i]!.text
+      const cost = tail.length === 0 ? line.length : line.length + 1
+      if (cost > remaining) {
+        // 若尾部一条都放不下，保留最新一条的截断版本，避免只剩首条提问丢失最新结果。
+        if (tail.length === 0 && remaining > 1) {
+          tail.push(`${line.slice(0, remaining - 1)}${ellipsis}`)
+        }
+        break
+      }
+      tail.push(line)
+      remaining -= cost
+    }
+    tail.reverse()
+    if (tail.length === 0) return clippedHead
+    const result = clippedHead ? `${clippedHead}\n${ellipsis}\n${tail.join('\n')}` : `${ellipsis}\n${tail.join('\n')}`
+    return result.length <= maxChars ? result : `${result.slice(0, Math.max(0, maxChars - 1))}${ellipsis}`
   } catch {
     return ''
   }

@@ -1,6 +1,8 @@
-import { DEFAULT_TIMEOUT_MS, type SideJobStatus, type SideResult } from '../shared';
+import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared';
 export { DEFAULT_TIMEOUT_MS };
 import { type BtwLocale } from '../locales';
+import { type CancelReplyOutcome, type ConfirmReplyOutcome } from './pending-replies';
+import type { StagedReplyRequest } from './feedback-bridge';
 export interface ChildResult {
     stopReason: string;
     output: readonly {
@@ -16,9 +18,21 @@ export interface ChildRequest {
     scope: string;
     id: string;
     question: string;
+    /** 本次启动前该主会话的短期旁问历史快照。 */
+    history: readonly SideExchange[];
+    /** 将 send_message 待确认回传暂存至服务端；不会直接投递父会话。 */
+    stageReply: (request: StagedReplyRequest) => boolean;
     signal: AbortSignal;
     context?: unknown;
     locale: BtwLocale;
+}
+export interface AskOptions {
+    /** 写入短期记忆时的提问正文（剥离长引用原文，避免每轮重复膨胀）。 */
+    historyQuestion?: string;
+    /** 原提问是否附带了引用片段。 */
+    hadQuote?: boolean;
+    /** 客户端生成的高熵一次性凭据，仅驻留内存，绝不回显到命令事件、日志或模型上下文。 */
+    replyNonce?: string;
 }
 export type StartChild = (request: ChildRequest) => Promise<ChildRun>;
 interface JobOptions {
@@ -35,15 +49,25 @@ export declare class SideJobs {
     private readonly timeoutMs;
     private readonly options;
     private readonly jobs;
+    private readonly history;
+    private readonly pendingReplies;
     private readonly retired;
     private readonly completed;
     private disposed;
     private idleNotified;
     constructor(start: StartChild, timeoutMs?: number, options?: JobOptions);
     get size(): number;
-    ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale?: BtwLocale): Promise<SideResult>;
+    listHistory(scope: string): readonly SideExchange[];
+    historyStatus(scope: string): SideHistoryStatus;
+    clearHistory(scope: string): number;
+    confirmReply(scope: string, id: string, token: string): Promise<ConfirmReplyOutcome>;
+    cancelReply(scope: string, id: string, token: string): CancelReplyOutcome;
+    discardReply(scope: string, id: string): boolean;
+    pendingReplyPreview(scope: string, id: string, replyNonce: string): import("../shared").PendingReplyPreview | undefined;
+    hasPendingReply(scope: string, id: string): boolean;
+    ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale?: BtwLocale, askOptions?: AskOptions): Promise<SideResult>;
     query(scope: string, id: string): SideJobStatus;
-    /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。 */
+    /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求，同时同步忘记已完成的记忆条目。 */
     close(scope: string, id: string): Promise<SideResult>;
     dispose(): Promise<void>;
     private execute;

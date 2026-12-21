@@ -419,8 +419,8 @@ it('所有查询通道持续网络报错且达到连续失败上限时，判定�
 it('conversation.chat.commandview 槽覆盖所有内部命令且返回 null，防止渲染通用命令卡片', async () => {
   const h = await setup()
   try {
-    expect([...h.commandViews.keys()].sort()).toEqual(['btw-close', 'btw-query', 'btw-run'])
-    for (const key of ['btw-close', 'btw-query', 'btw-run']) {
+    expect([...h.commandViews.keys()].sort()).toEqual(['btw-clear', 'btw-close', 'btw-history', 'btw-query', 'btw-reply-cancel', 'btw-reply-confirm', 'btw-run'])
+    for (const key of ['btw-clear', 'btw-close', 'btw-history', 'btw-query', 'btw-reply-cancel', 'btw-reply-confirm', 'btw-run']) {
       expect(h.commandViews.get(key)!()).toBeNull()
     }
   } finally {

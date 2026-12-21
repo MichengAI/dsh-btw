@@ -68,4 +68,14 @@ export const CSS = `
 [data-text-interaction-surface] button.btw-native-ask-button{order:2!important;margin:0!important}
 .btw-selection-menu button:first-child{order:1!important}
 .btw-selection-menu button:last-child{order:2!important}
+.btw-memory-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 8px 2px 12px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}
+.btw-memory-count{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btw-memory-error{margin:0;padding:0 12px;font-size:12px;color:var(--dsw-alias-state-error-primary)}
+.btw-confirm-body{margin:0;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
+.btw-confirm-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.btw-reply-confirm{margin:0 12px 10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-base);display:flex;flex-direction:column;gap:6px}
+.btw-reply-confirm-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.btw-reply-preview{margin:0;padding:8px 10px;max-height:140px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.5;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.btw-reply-confirm-note{margin:0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.btw-reply-status{margin:0;padding:0 12px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 `

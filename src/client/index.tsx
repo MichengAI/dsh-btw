@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MessageCircle } from 'lucide-react'
-import { CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, INTERNAL_COMMANDS, JOB_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND, type SideJobStatus, type SideResult } from '../shared'
+import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, HISTORY_COMMAND, INTERNAL_COMMANDS, JOB_ROUTE_PATH, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, REPLY_CANCEL_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND, type PendingReplyPreview, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared'
 import { BubbleStore, SideRequestNotStartedError } from './bubbles'
 import { BubbleDock } from './BubbleView'
 import { QuoteStore } from './quotes'
@@ -220,19 +220,78 @@ export function apply(ctx: Context): void {
     throw new Error(t('error.timeout'))
   }
 
-  const runWithRecovery = async (session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult> => {
+  const newReplyNonce = (): string => {
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  }
+
+  const fetchPendingReply = async (
+    session: string,
+    id: string,
+    replyNonce: string,
+    signal: AbortSignal,
+  ): Promise<{ pendingReply?: SideResult['pendingReply']; previewError?: string }> => {
     try {
-      return await execute(session, `/${RUN_COMMAND} ${JSON.stringify({ id, question, reference, locale: normalizeLocale(t('locale.id')) })}`, signal)
+      const queryRes = await execute(session, `/${QUERY_COMMAND} ${id}`, signal)
+      if (queryRes.kind !== 'success' || !queryRes.text) {
+        return { previewError: t('reply.previewFailed') }
+      }
+      const status = JSON.parse(queryRes.text) as SideJobStatus
+      if (status?.state !== 'done' || status.hasPendingReply !== true) {
+        return {}
+      }
+      if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+        return { previewError: t('reply.previewFailed') }
+      }
+      const resp = await window.fetch(PENDING_REPLY_ROUTE_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal,
+        body: JSON.stringify({ session, id, replyNonce }),
+      })
+      if (!resp.ok) return { previewError: t('reply.previewFailed') }
+      const data = await resp.json() as { pendingReply?: PendingReplyPreview }
+      if (!data?.pendingReply) return { previewError: t('reply.previewFailed') }
+      // 确认凭据仅从客户端内存回填，服务端从不经任何响应或命令事件回传。
+      return { pendingReply: { ...data.pendingReply, token: replyNonce } }
+    } catch {
+      if (signal.aborted) return {}
+      // 查询失败不阻塞展示文本回答，但明确告知预览加载失败且未发送，不回退日志通道或触发投递。
+      return { previewError: t('reply.previewFailed') }
+    }
+  }
+
+  const runWithRecovery = async (session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult> => {
+    const replyNonce = newReplyNonce()
+    let result: SideResult
+    try {
+      result = await execute(session, `/${RUN_COMMAND} ${JSON.stringify({ id, question, reference, locale: normalizeLocale(t('locale.id')), replyNonce })}`, signal)
     } catch (error) {
       if (signal.aborted) throw error
       if (error instanceof SideRequestNotStartedError) throw error
-      return await pollResult(session, id, signal)
+      result = await pollResult(session, id, signal)
     }
+    if (result.kind === 'success' && !result.pendingReply && !signal.aborted) {
+      const { pendingReply, previewError } = await fetchPendingReply(session, id, replyNonce, signal)
+      if (pendingReply) return { ...result, pendingReply }
+      if (previewError) return { ...result, pendingReplyError: previewError }
+    }
+    return result
+  }
+
+  const parseHistoryStatus = (result: SideResult): SideHistoryStatus => {
+    if (result.kind !== 'success' || !result.text) throw new Error(result.text || t('error.backend'))
+    return JSON.parse(result.text) as SideHistoryStatus
   }
 
   const store = new BubbleStore({
     run: (session, id, question, signal, reference) => runWithRecovery(session, id, question, signal, reference),
     close: (session, id) => execute(session, `/${CLOSE_COMMAND} ${id}`),
+    history: async session => parseHistoryStatus(await execute(session, `/${HISTORY_COMMAND}`)),
+    clearHistory: async session => parseHistoryStatus(await execute(session, `/${CLEAR_HISTORY_COMMAND}`)),
+    confirmReply: (session, id, token) => execute(session, `/${REPLY_CONFIRM_COMMAND} ${JSON.stringify({ id, token })}`),
+    cancelReply: (session, id, token) => execute(session, `/${REPLY_CANCEL_COMMAND} ${JSON.stringify({ id, token })}`),
   }, t)
   const quoteStore = new QuoteStore()
 

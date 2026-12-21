@@ -34,6 +34,8 @@ export interface AnswerOnlyGuard {
   (execution: { agent?: AgentIdentity; name?: string; arguments?: unknown }): string | undefined
   own(agent: object): void
   ownId(id: string): () => void
+  denyReply(id: string): () => void
+  isOwned(agent?: AgentIdentity): boolean
   recognize(session: object, event: SessionEventLike): void
 }
 
@@ -163,7 +165,17 @@ export function parentNameOfFromContext(ctx: { get(name: string): unknown }): Pa
           const names = subagents.namesOf(agent)
           if (typeof names?.parent === 'string' && names.parent.length > 0) return names.parent
         } catch {
-          // 降级到 rootOf 判定（例如部分 mock 或非 resident 对象）
+          // 直接创建的完整上下文子 Agent 不在 subagent 树内，退到直接父 Agent 自身名称。
+        }
+        try {
+          const agents = ctx.get('agents') as { get?(id: string): object | undefined } | undefined
+          const parentAgent = agents?.get?.(parentSession)
+          if (parentAgent !== undefined) {
+            const names = subagents.namesOf(parentAgent)
+            if (typeof names?.self === 'string' && names.self.length > 0) return names.self
+          }
+        } catch {
+          // 继续回退 rootOf 判定
         }
       }
       if (typeof subagents.rootOf === 'function') {
@@ -200,6 +212,7 @@ export function createAnswerOnlyGuard(
 
   const owned = new WeakSet<object>()
   const ownedIds = new Set<string>()
+  const deniedReplyIds = new Set<string>()
   const claim = (value: object | undefined) => {
     if (value && typeof value === 'object') owned.add(value)
   }
@@ -210,27 +223,30 @@ export function createAnswerOnlyGuard(
       claim((agent as { session?: object }).session)
     }
   }
-  const isOwnedId = (agent: AgentIdentity): boolean => {
-    if (ownedIds.size === 0) return false
-    if (typeof agent.id === 'string' && ownedIds.has(agent.id)) return true
+  const matchesIdSet = (agent: AgentIdentity, ids: ReadonlySet<string>): boolean => {
+    if (ids.size === 0) return false
+    if (typeof agent.id === 'string' && ids.has(agent.id)) return true
     const session = agent.session as { id?: unknown; header?: { id?: unknown } } | undefined
     if (session && typeof session === 'object') {
-      if (typeof session.id === 'string' && ownedIds.has(session.id)) return true
-      if (typeof session.header?.id === 'string' && ownedIds.has(session.header.id)) return true
+      if (typeof session.id === 'string' && ids.has(session.id)) return true
+      if (typeof session.header?.id === 'string' && ids.has(session.header.id)) return true
     }
     return false
   }
+  const isOwnedId = (agent: AgentIdentity): boolean => matchesIdSet(agent, ownedIds)
+  const isReplyDenied = (agent: AgentIdentity): boolean => matchesIdSet(agent, deniedReplyIds)
 
   const guard: AnswerOnlyGuard = ({ agent, name, arguments: args }) => {
     if (!agent) return undefined
     // 放行集合：把答案发回自己的父会话，加上用户配置的白名单工具。
     // 其余工具、以及发给其它 agent 的 send_message 一律拒绝。
+    // 若当前旁问未能挂载待确认暂存桥，则 fail-closed 硬拒 send_message，防止绕过确认自动直发。
     // 三条认领路径（预登记 id / 已认领对象 / 投影或快照 label）都必须返回 verdict，
     // 否则 isOwnedId 先短路会让回传通道在生产主路径上失效。
     const allowed = allowedNow()
     // 白名单只覆盖普通工具；回传工具的父会话归属校验由 `isReplyToParent` 独占，
     // 配置无法把「只能交回自己的主会话」放宽成「发给任意 agent」。
-    const permitted = isReplyToParent(name, args, agent, parentNameOf)
+    const permitted = (!isReplyDenied(agent) && isReplyToParent(name, args, agent, parentNameOf))
       || (name !== undefined && allowed.includes(name))
     const verdict = permitted ? undefined : denyFor(allowed)
     if (isOwnedId(agent)) return verdict
@@ -244,6 +260,17 @@ export function createAnswerOnlyGuard(
   guard.ownId = id => {
     ownedIds.add(id)
     return () => { ownedIds.delete(id) }
+  }
+  guard.denyReply = id => {
+    deniedReplyIds.add(id)
+    return () => { deniedReplyIds.delete(id) }
+  }
+  guard.isOwned = agent => {
+    if (!agent) return false
+    if (isOwnedId(agent)) return true
+    if (owned.has(agent) || (agent.session !== undefined && owned.has(agent.session))) return true
+    const label = lastDescriptorLabel(agent.session, identityOf)
+    return Boolean(label && labels.has(label))
   }
   guard.recognize = (session, event) => {
     if (event.type !== 'subagent/descriptor') return

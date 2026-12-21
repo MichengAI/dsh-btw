@@ -7,7 +7,7 @@ import type { ToolRuntime as RuntimeType } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { apply } from '../src/index'
-import { QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
+import { PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
 import { translate } from '../src/locales'
 import { SIDE_MAX_OUTPUT_TOKENS } from '../src/limits'
 import { createAnswerOnlyGuard } from '../src/server/tool-guard'
@@ -415,7 +415,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
   })
 
   it('0.2.2-rc.2+ 扁平 startActivation（存在 rootOf）与动态 replyHint 适配 { agent: "lead" }', async () => {
-    const { Context, ToolRuntime } = await load()
+    const { Context, ToolRuntime, createScope } = await load()
     const ctx = new Context()
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
     await setupTools(ctx, ToolRuntime)
@@ -433,6 +433,15 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
 
     const receivedSpecs: Array<Record<string, unknown>> = []
     const rootAgent = { id: 'main', session: { header: { id: 'main' } }, options: { maxTokens: 4096 } } as unknown as Agent
+    const fetchRoutes = new Map<string, { methods: string[]; fetch: (req: Request) => Promise<Response> }>()
+    ctx.provide('connection', {
+      fetch: {
+        register: (route: { path: string; methods: string[]; fetch: (req: Request) => Promise<Response> }) => {
+          fetchRoutes.set(route.path, route)
+          return () => fetchRoutes.delete(route.path)
+        },
+      },
+    })
     ctx.provide('subagents', {
       getProvider: () => ({ inheritsParentContext: true, capabilities: { agentOptions: true, outputSchema: true } }),
       rootOf: (caller: object) => caller === rootAgent ? rootAgent : rootAgent,
@@ -441,7 +450,10 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
         receivedSpecs.push(spec)
         const childId = spec.childId as string
         const child = { id: childId, session: { header: { id: childId, parentSession: 'main' } } } as unknown as Agent
-        // 子代理在运行期通过新版 send_message({ agent: 'lead' }) 回传必须放行
+        const childScope = createScope(ctx, child)
+        ;(child as { ctx?: unknown }).ctx = childScope.ctx
+        ctx.emit('agent/created', { agent: child } as never)
+        // 子代理在运行期通过新版 send_message({ agent: 'lead' }) 暂存待确认回传（不会直接调用原生 sendBody）
         const replyRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
           callId: 'call-lead',
@@ -450,6 +462,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
           signal: new AbortController().signal,
         })
         expect(replyRes.isError).not.toBe(true)
+        expect(JSON.stringify(replyRes.content)).toContain('NOT sent')
         // 旧版误用或传给别的 agent 必须拦截
         const wrongRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
@@ -461,21 +474,40 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
         expect(wrongRes.isError).toBe(true)
         return {
           result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '扁平回答' }] }),
-          dispose: async () => {},
+          dispose: async () => { await childScope.dispose() },
         }
       },
     })
 
     const plugin = ctx.plugin(apply)
     await plugin.await()
+    const nonce = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
     const outcome = await commands.get(RUN_COMMAND)!.handler({
       agent: rootAgent,
-      rawInput: JSON.stringify({ id: 'flat-rc2-req', question: '测试扁平启动' }),
+      rawInput: JSON.stringify({ id: 'flat-rc2-req', question: '测试扁平启动', replyNonce: nonce }),
       signal: new AbortController().signal,
     } as never)
 
     expect(outcome).toEqual({ kind: 'success', text: '扁平回答' })
-    expect(sendBody).toHaveBeenCalledOnce()
+    const queryOut = await commands.get(QUERY_COMMAND)!.handler({
+      agent: rootAgent,
+      rawInput: 'flat-rc2-req',
+      signal: new AbortController().signal,
+    } as never)
+    const queryJson = JSON.parse((queryOut as { text: string }).text)
+    expect(queryJson.hasPendingReply).toBe(true)
+    expect(queryJson.result?.pendingReply).toBeUndefined()
+    expect(JSON.stringify(queryJson)).not.toContain('完成结论')
+    expect(JSON.stringify(queryJson)).not.toContain(nonce)
+    const previewRoute = fetchRoutes.get(PENDING_REPLY_ROUTE_PATH)!
+    const previewResp = await previewRoute.fetch(new Request(`http://127.0.0.1${PENDING_REPLY_ROUTE_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: 'main', id: 'flat-rc2-req', replyNonce: nonce }),
+    }))
+    expect(previewResp.status).toBe(200)
+    expect(await previewResp.json()).toMatchObject({ pendingReply: { target: 'lead', text: '完成结论' } })
+    expect(sendBody).not.toHaveBeenCalled()
     expect(receivedSpecs).toHaveLength(1)
     const spec = receivedSpecs[0]!
     expect(spec.request).toBeUndefined()
@@ -548,12 +580,12 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
       }),
     })
 
-    let registeredRoute: any
+    const registeredRoutes = new Map<string, any>()
     ctx.provide('connection', {
       fetch: {
         register: (route: any) => {
-          registeredRoute = route
-          return () => { registeredRoute = undefined }
+          registeredRoutes.set(route.path, route)
+          return () => { registeredRoutes.delete(route.path) }
         },
       },
     })
@@ -561,11 +593,12 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const plugin = ctx.plugin(apply)
     await plugin.await()
 
-    expect(registeredRoute).toBeDefined()
-    expect(registeredRoute.path).toBe('/api/michengai-btw/job')
+    const jobRoute = registeredRoutes.get('/api/michengai-btw/job')
+    expect(jobRoute).toBeDefined()
+    expect(registeredRoutes.get(PENDING_REPLY_ROUTE_PATH)).toBeDefined()
 
     // 未启动任务查询
-    const missingRes = await registeredRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=none'))
+    const missingRes = await jobRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=none'))
     expect(await missingRes.json()).toEqual({ state: 'not-found' })
 
     // 启动任务并完成
@@ -576,14 +609,14 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     } as never)
 
     // 通过 Fetch 路由取回完成结果
-    const doneRes = await registeredRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=route-test-1'))
+    const doneRes = await jobRoute.fetch(new Request('http://127.0.0.1/api/michengai-btw/job?session=main&id=route-test-1'))
     expect(await doneRes.json()).toEqual({
       state: 'done',
       result: { kind: 'success', text: '路由查询回答' },
     })
 
     await plugin.dispose()
-    expect(registeredRoute).toBeUndefined()
+    expect(registeredRoutes.size).toBe(0)
     await ctx.fiber.dispose()
   })
 
@@ -604,22 +637,23 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const plugin = ctx.plugin(apply)
     await plugin.await()
 
-    let registeredRoute: any
+    const registeredRoutes = new Map<string, any>()
     // 在插件加载之后才 provide connection 服务
     ctx.provide('connection', {
       fetch: {
         register: (route: any) => {
-          registeredRoute = route
-          return () => { registeredRoute = undefined }
+          registeredRoutes.set(route.path, route)
+          return () => { registeredRoutes.delete(route.path) }
         },
       },
     })
     await new Promise(resolve => setTimeout(resolve, 0))
 
-    expect(registeredRoute).toBeDefined()
-    expect(registeredRoute.path).toBe('/api/michengai-btw/job')
+    expect(registeredRoutes.get('/api/michengai-btw/job')).toBeDefined()
+    expect(registeredRoutes.get(PENDING_REPLY_ROUTE_PATH)).toBeDefined()
 
     await plugin.dispose()
+    expect(registeredRoutes.size).toBe(0)
     await ctx.fiber.dispose()
   })
 
