@@ -27,7 +27,9 @@
 - **Balão de resposta independente**: suporta Markdown, equações matemáticas, cópia, recolhimento, expansão e fechamento. Várias respostas podem ser visualizadas simultaneamente.
 - **Não interrompe a tarefa principal**: as perguntas secundárias são respondidas à parte e não afetam o diálogo principal por padrão.
 - **Envio sob solicitação**: se desejar registrar a resposta no chat principal, peça explicitamente na pergunta «envie a resposta para o chat principal» para que `send_message` transmita uma resposta completa e autossuficiente. Nenhum envio é feito sem solicitação direta.
-- **Cancele a qualquer momento**: fechar o balão enquanto a resposta está sendo gerada cancela imediatamente a pergunta secundária.
+- **Histórico de perguntas secundárias**: perguntas posteriores na mesma sessão principal veem os últimos 20 pares de pergunta e resposta mantidos em memória.
+- **Histórico sincronizado**: excluir um balão remove o par do histórico; ao atualizar a página, os balões são restaurados a partir do histórico do servidor.
+- **Cancele a qualquer momento**: o controle de parar de um balão em geração cancela imediatamente a pergunta secundária.
 - **Internacionalização completa e temas**: acompanha os temas claro e escuro do DSH. Oferece suporte nativo a todos os 8 idiomas oficiais (português, inglês, chinês, japonês, espanhol, francês, alemão, russo).
 
 ## Capturas de tela
@@ -143,9 +145,9 @@ Em uma conversa com contexto anterior:
 | Ver a resposta | Aguarde o balão independente surgir sobre a área de entrada |
 | Copiar resposta | Clique no ícone de cópia no canto superior direito do balão |
 | Recolher ou expandir | Clique no ícone de recolhimento/expansão no canto superior direito |
-| Cancelar pergunta | Feche o balão durante a geração (a tarefa principal continua) |
-| Fechar balão | Feche balões já finalizados |
-| Fazer outra pergunta | Digite novamente `/btw sua pergunta`; cada consulta é 100% independente |
+| Cancelar pergunta | Use o controle de parar do balão durante a geração (a tarefa principal continua) |
+| Excluir balão | Exclua o balão finalizado; isso também remove o par do histórico |
+| Fazer outra pergunta | Digite novamente `/btw sua pergunta`; perguntas posteriores veem os últimos 20 pares em memória |
 
 Caso precise executar comandos, modificar código ou continuar a tarefa principal, envie a solicitação na conversa normal. O BTW responde exclusivamente com base no contexto já existente.
 
@@ -153,8 +155,8 @@ O BTW aceita apenas texto. Se a mensagem contiver imagens ou arquivos anexados, 
 
 ### Instruções de uso
 
-- Cada pergunta secundária é autônoma e toma como referência o conteúdo finalizado da sessão principal no momento da solicitação; ela não inclui respostas em geração nem perguntas secundárias anteriores.
-- Os balões não são preservados após a atualização da página; copie previamente as respostas que desejar manter.
+- Cada pergunta usa o contexto completo disponível da sessão principal no momento da solicitação, incluindo o turno em andamento em hosts com as APIs Agent Loop. Perguntas posteriores também veem os últimos 20 pares bem-sucedidos em memória; reiniciar o processo do plugin limpa esse histórico.
+- Ao atualizar a página, os balões são restaurados a partir do histórico em memória do servidor. Excluir um balão remove o par permanentemente; use o controle de parar se quiser apenas cancelar uma resposta em andamento.
 
 ## Configuração
 

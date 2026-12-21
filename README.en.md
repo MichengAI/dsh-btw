@@ -28,7 +28,8 @@
 - **Keep the main task going**: side questions are answered separately and by default do not add answers to the main conversation.
 - **Return on request**: when you want the conclusion available to the main conversation, ask for it in the question ("send the answer back to the main conversation") and the side ask uses `send_message` to deliver a self-contained answer to the main session. It does not send anything when you did not ask.
 - **Side-question history**: later side questions in the same main session see the latest 20 side-question exchanges kept in memory.
-- **Cancel anytime**: close a bubble while it is answering to cancel that question.
+- **Synced history**: deleting a bubble removes that exchange from side-question history, and refreshing the page restores bubbles from server-side history.
+- **Cancel anytime**: use the stop control while a bubble is answering; deleting a finished bubble also removes its history entry.
 - **Full i18n & Themes**: follow DSH light and dark themes with complete native support for all 8 official DeepSeek Harness languages (English, Chinese, Japanese, Spanish, French, German, Russian, Portuguese).
 
 ## Screenshots
@@ -144,9 +145,9 @@ In a conversation with existing context, enter:
 | Read the answer | Wait for the answer in the independent bubble above the composer. |
 | Copy an answer | Click the copy icon in the bubble's upper right. |
 | Collapse or expand | Click the collapse or expand icon. |
-| Cancel a question | Close its bubble while it is running. The main task is unaffected. |
-| Dismiss an answer | Close the completed bubble. |
-| Ask again | Submit another `/btw` question. Each question is independent. |
+| Cancel a question | Use the stop control in its bubble while it is running. The main task is unaffected. |
+| Dismiss an answer | Delete the completed bubble. This also removes the exchange from side-question history. |
+| Ask again | Submit another `/btw` question. Later questions can see the latest 20 successful exchanges kept in memory. |
 
 Use the regular conversation to run commands, edit code, or continue the main task. BTW can only answer using existing context.
 
@@ -154,8 +155,8 @@ BTW accepts text only. Side questions with images or files are rejected without 
 
 ### Usage Notes
 
-- Each question is independent and uses completed content from the main conversation at the time you ask. It does not include an answer still being generated or previous side questions.
-- Bubbles are not restored after refreshing the page. Copy any answers you want to keep first.
+- Each question uses the complete main-conversation context available when you ask, including the current running turn on hosts that expose the Agent Loop APIs. Later side questions can also see the latest 20 successful exchanges kept in memory; this history is cleared when the plugin process restarts.
+- Bubbles are restored from server-side in-memory history after refreshing the page. Deleting a bubble permanently removes that exchange; use the stop control if you only want to cancel a running answer.
 
 ## Settings
 

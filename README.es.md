@@ -27,7 +27,9 @@
 - **Burbuja de respuesta independiente**: admite Markdown, fórmulas matemáticas, copiar, contraer, expandir y cerrar. Puede ver múltiples respuestas simultáneamente.
 - **No interrumpe la tarea principal**: las preguntas secundarias se responden por separado y no se agregan a la conversación principal por defecto.
 - **Reenvío bajo petición**: si desea la conclusión en el chat principal, solicite expresamente en la pregunta «enviar la respuesta al chat principal»; se utilizará `send_message` para enviar una respuesta completa y autosuficiente. No se reenviará si no se solicita.
-- **Cancelación en cualquier momento**: cerrar la burbuja mientras responde cancela inmediatamente esa pregunta secundaria.
+- **Historial de preguntas secundarias**: las consultas posteriores de la misma sesión principal ven los últimos 20 intercambios guardados en memoria.
+- **Historial sincronizado**: borrar una burbuja elimina ese intercambio del historial; al refrescar, las burbujas se restauran desde el historial del servidor.
+- **Cancelación en cualquier momento**: el control de detener de una burbuja que responde cancela inmediatamente esa pregunta secundaria.
 - **Internacionalización completa y temas**: sigue el tema claro u oscuro de DSH. Ofrece compatibilidad nativa con los 8 idiomas oficiales (español, inglés, chino, japonés, francés, alemán, ruso y portugués).
 
 ## Capturas de pantalla
@@ -143,9 +145,9 @@ En una conversación con contexto previo introduzca:
 | Ver la respuesta | Espere a que la burbuja independiente sobre el cuadro de entrada devuelva la respuesta |
 | Copiar la respuesta | Pulse el icono de copia en la esquina superior derecha de la burbuja |
 | Contraer o expandir | Pulse el icono de pliegue o despliegue en la esquina superior derecha |
-| Cancelar la consulta | Cierre la burbuja durante la generación (no cancela la tarea principal) |
-| Cerrar la burbuja | Cierre las burbujas finalizadas |
-| Continuar preguntando | Vuelva a escribir `/btw su pregunta`; cada consulta es totalmente independiente |
+| Cancelar la consulta | Use el control de detener de la burbuja durante la generación (no cancela la tarea principal) |
+| Eliminar la burbuja | Borre la burbuja finalizada; también elimina el intercambio del historial |
+| Continuar preguntando | Vuelva a escribir `/btw su pregunta`; las consultas posteriores ven los últimos 20 intercambios en memoria |
 
 Si necesita ejecutar comandos, modificar código o continuar la tarea principal, envíela a través de la conversación ordinaria. BTW solo puede responder basándose en el contexto existente.
 
@@ -153,8 +155,8 @@ BTW solo acepta texto. Si el cuadro de entrada incluye imágenes o archivos adju
 
 ### Instrucciones de uso
 
-- Cada consulta secundaria es independiente y toma como referencia el contenido ya completado de la sesión principal en el momento de preguntar; no incluye respuestas en generación ni consultas secundarias previas.
-- Las burbujas no se conservan tras refrescar la página; copie con antelación las respuestas que necesite conservar.
+- Cada consulta usa el contexto completo disponible de la sesión principal al preguntar, incluido el turno en curso en hosts con las API de Agent Loop. Las consultas posteriores también ven los últimos 20 intercambios exitosos en memoria; al reiniciar el proceso del plugin se borra este historial.
+- Al refrescar la página, las burbujas se restauran desde el historial en memoria del servidor. Borrar una burbuja elimina ese intercambio de forma permanente; use el control de detener si solo quiere cancelar una respuesta en curso.
 
 ## Configuración
 

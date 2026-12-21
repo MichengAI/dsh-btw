@@ -27,7 +27,9 @@
 - **Unabhängige Antwortblasen**: Unterstützt Markdown, mathematische Formeln, Kopieren, Einklappen, Ausklappen und Schließen. Mehrere Antworten können gleichzeitig betrachtet werden.
 - **Hauptaufgabe ungestört weiterführen**: Nebenfragen werden separat beantwortet und standardmäßig nicht in den Hauptchat geschrieben.
 - **Rückmeldung nur auf Wunsch**: Bitten Sie in Ihrer Frage explizit darum („Sende die Antwort an die Hauptkonversation zurück“), damit per `send_message` eine vollständige Antwort übertragen wird. Ohne Aufforderung erfolgt keine Rückübertragung.
-- **Jederzeit abbrechen**: Das Schließen einer antwortenden Blase bricht diese Nebenfrage sofort ab.
+- **Verlauf von Nebenfragen**: Spätere Nebenfragen in derselben Hauptsitzung sehen die letzten 20 im Speicher gehaltenen Frage-Antwort-Paare.
+- **Synchronisierter Verlauf**: Das Löschen einer Blase entfernt das Paar aus dem Verlauf; nach dem Neuladen werden Blasen aus dem serverseitigen Speicher wiederhergestellt.
+- **Jederzeit abbrechen**: Das Stopp-Symbol in einer antwortenden Blase bricht diese Nebenfrage sofort ab.
 - **Umfassende Lokalisierung & Themes**: Folgt dem hellen und dunklen DSH-Design. Alle 8 offiziellen Sprachen (Deutsch, Englisch, Chinesisch, Japanisch, Spanisch, Französisch, Russisch, Portugiesisch) werden nativ unterstützt.
 
 ## Benutzeroberfläche
@@ -143,9 +145,9 @@ In einer Sitzung mit bestehendem Kontext:
 | Antwort ansehen | Warten, bis die unabhängige Blase über dem Eingabefeld antwortet |
 | Antwort kopieren | Kopiersymbol in der oberen rechten Ecke der Blase anklicken |
 | Ein- oder ausklappen | Falt-Symbol in der oberen rechten Ecke anklicken |
-| Nebenfrage abbrechen | Blase während der Generierung schließen (Hauptaufgabe läuft weiter) |
-| Blase entfernen | Abgeschlossene Blasen schließen |
-| Weiter fragen | Erneut `/btw Ihre Frage` eingeben; jede Nebenfrage ist vollkommen unabhängig |
+| Nebenfrage abbrechen | Während der Generierung das Stopp-Symbol in der Blase verwenden (Hauptaufgabe läuft weiter) |
+| Blase entfernen | Abgeschlossene Blase löschen; das entfernt auch das Paar aus dem Verlauf |
+| Weiter fragen | Erneut `/btw Ihre Frage` eingeben; spätere Fragen sehen die letzten 20 im Speicher gehaltenen Paare |
 
 Falls Befehle ausgeführt, Code geändert oder die Hauptaufgabe fortgesetzt werden soll, senden Sie dies über die reguläre Konversation. BTW antwortet ausschließlich auf Basis des bestehenden Kontexts.
 
@@ -153,8 +155,8 @@ BTW akzeptiert ausschließlich Text. Sind im Eingabefeld Bilder oder Dateien ang
 
 ### Anwendungshinweise
 
-- Jede Nebenfrage ist unabhängig und bezieht sich auf die beim Absenden abgeschlossenen Inhalte der Hauptsitzung; sie enthält keine gerade generierten Antworten oder vorherige Nebenfragen.
-- Beim Aktualisieren der Seite bleiben die Sprechblasen nicht erhalten; kopieren Sie benötigte Antworten rechtzeitig.
+- Jede Nebenfrage nutzt den vollständigen, beim Absenden verfügbaren Kontext der Hauptsitzung; auf Hosts mit Agent-Loop-APIs ist die laufende Runde eingeschlossen. Spätere Nebenfragen sehen außerdem die letzten 20 erfolgreichen Paare im Speicher; ein Neustart des Plugin-Prozesses löscht diesen Verlauf.
+- Nach dem Aktualisieren werden Blasen aus dem serverseitigen Speicherverlauf wiederhergestellt. Das Löschen einer Blase entfernt das Paar dauerhaft; zum bloßen Abbrechen einer laufenden Antwort das Stopp-Symbol verwenden.
 
 ## Konfiguration
 

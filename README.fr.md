@@ -27,7 +27,9 @@
 - **Bulles de réponse indépendantes** : prise en charge du Markdown, des formules mathématiques, de la copie, du repli, du déploiement et de la fermeture. Plusieurs réponses peuvent être consultées simultanément.
 - **N'interrompt pas la tâche principale** : les questions secondaires sont traitées à part et ne sont pas ajoutées à la conversation principale par défaut.
 - **Renvoi sur demande** : demandez explicitement dans votre question de « renvoyer la réponse à la conversation principale » pour que `send_message` transmette une réponse autonome à la session principale. Aucun renvoi n'est effectué sans demande expresse.
-- **Annulation à tout moment** : fermer la bulle pendant la génération annule immédiatement la question secondaire.
+- **Historique des questions secondaires** : les questions suivantes de la même session principale voient les 20 derniers échanges conservés en mémoire.
+- **Historique synchronisé** : supprimer une bulle retire l'échange de l'historique ; après actualisation, les bulles sont restaurées depuis l'historique serveur.
+- **Annulation à tout moment** : le bouton d'arrêt d'une bulle en cours annule immédiatement la question secondaire.
 - **Internationalisation complète & thèmes** : suit le thème clair/sombre de DSH. Les 8 langues officielles (français, anglais, chinois, japonais, espagnol, allemand, russe, portugais) sont prises en charge nativement.
 
 ## Aperçu de l'interface
@@ -143,9 +145,9 @@ Dans une conversation disposant d'un contexte préalable :
 | Consulter la réponse | Attendez l'apparition de la bulle dédiée au-dessus de la saisie |
 | Copier la réponse | Cliquez sur l'icône de copie en haut à droite de la bulle |
 | Réduire ou développer | Cliquez sur l'icône de pliage ou de dépliage en haut à droite |
-| Annuler la question | Fermez la bulle pendant la génération (la tâche principale continue) |
-| Supprimer la bulle | Fermez les bulles finalisées |
-| Poser une autre question | Tapez à nouveau `/btw votre question` ; chaque question est indépendante |
+| Annuler la question | Utilisez le bouton d'arrêt de la bulle pendant la génération (la tâche principale continue) |
+| Supprimer la bulle | Supprimez la bulle finalisée ; cela retire aussi l'échange de l'historique |
+| Poser une autre question | Tapez à nouveau `/btw votre question` ; les questions suivantes voient les 20 derniers échanges en mémoire |
 
 Pour exécuter des commandes, modifier du code ou poursuivre la tâche principale, utilisez la conversation principale. BTW ne répond que sur la base du contexte existant.
 
@@ -153,8 +155,8 @@ BTW n'accepte que du texte. Si des images ou des fichiers sont attachés à la s
 
 ### Instructions d'utilisation
 
-- Chaque question secondaire est autonome et prend comme référence le contenu achevé de la session principale au moment de la demande ; elle n'inclut ni les réponses en cours ni les questions secondaires précédentes.
-- Les bulles ne sont pas conservées après actualisation de la page ; copiez au préalable les réponses que vous souhaitez conserver.
+- Chaque question utilise le contexte complet disponible de la session principale au moment de la demande, y compris le tour en cours sur les hôtes exposant les API Agent Loop. Les questions suivantes voient aussi les 20 derniers échanges réussis en mémoire ; le redémarrage du processus du plugin efface cet historique.
+- Après actualisation, les bulles sont restaurées depuis l'historique en mémoire du serveur. Supprimer une bulle retire définitivement l'échange ; utilisez le bouton d'arrêt pour seulement annuler une réponse en cours.
 
 ## Configuration
 
