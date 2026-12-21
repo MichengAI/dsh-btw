@@ -93,11 +93,11 @@ describe('PendingReplies 单元契约', () => {
       await Promise.resolve()
     })
 
-    const staged = store.stage('sess-a', 'job-1', 0, 'lead', 'sess-a', '待发正文', deliver)
+    const staged = store.stage('sess-a', 'job-1', 'lead', 'sess-a', '待发正文', deliver)
     expect(staged).toBeDefined()
     expect(staged?.token).toMatch(/^[a-zA-Z0-9-]{16,80}$/)
     // 同一旁问禁止二次暂存
-    expect(store.stage('sess-a', 'job-1', 0, 'lead', 'sess-a', '第二次', deliver)).toBeUndefined()
+    expect(store.stage('sess-a', 'job-1', 'lead', 'sess-a', '第二次', deliver)).toBeUndefined()
 
     // 跨会话 / 错 token 拒绝
     expect((await store.confirm('sess-b', 'job-1', staged!.token)).status).toBe('forbidden')
@@ -114,7 +114,7 @@ describe('PendingReplies 单元契约', () => {
 
     // 过期失效
     const deliver2 = vi.fn()
-    const staged2 = store.stage('sess-a', 'job-2', 0, 'lead', 'sess-a', '会过期', deliver2)!
+    const staged2 = store.stage('sess-a', 'job-2', 'lead', 'sess-a', '会过期', deliver2)!
     await vi.advanceTimersByTimeAsync(5_001)
     expect((await store.confirm('sess-a', 'job-2', staged2.token)).status).toBe('expired')
     expect(deliver2).not.toHaveBeenCalled()
@@ -122,8 +122,8 @@ describe('PendingReplies 单元契约', () => {
     // 清空当前会话只让当前会话失效
     const deliver3 = vi.fn()
     const deliverB = vi.fn()
-    const s3 = store.stage('sess-a', 'job-3', 0, 'lead', 'sess-a', 'A 内容', deliver3)!
-    const sB = store.stage('sess-b', 'job-b', 0, 'lead', 'sess-b', 'B 内容', deliverB)!
+    const s3 = store.stage('sess-a', 'job-3', 'lead', 'sess-a', 'A 内容', deliver3)!
+    const sB = store.stage('sess-b', 'job-b', 'lead', 'sess-b', 'B 内容', deliverB)!
     expect(store.discardSession('sess-a')).toBe(1)
     expect((await store.confirm('sess-a', 'job-3', s3.token)).status).toBe('missing')
     expect((await store.confirm('sess-b', 'job-b', sB.token)).status).toBe('sent')
@@ -136,15 +136,15 @@ describe('PendingReplies 单元契约', () => {
     const store = new PendingReplies(5_000)
     const deliver = vi.fn()
     // 构造 targetSessionId 与 sessionId 不一致的边界条目
-    const mismatch = store.stage('sess-a', 'job-mismatch', 0, 'lead', 'sess-other', '正文', deliver)!
+    const mismatch = store.stage('sess-a', 'job-mismatch', 'lead', 'sess-other', '正文', deliver)!
     expect((await store.confirm('sess-a', 'job-mismatch', mismatch.token)).status).toBe('forbidden')
     expect(store.cancel('sess-a', 'job-mismatch', mismatch.token)).toBe('forbidden')
     expect(deliver).not.toHaveBeenCalled()
 
     // 容量淘汰最旧条目：confirm 与 cancel 均应返回 expired 而非 missing，并在 TTL 后回收
-    const first = store.stage('sess-cap', 'cap-0', 0, 'lead', 'sess-cap', 'first', deliver)!
+    const first = store.stage('sess-cap', 'cap-0', 'lead', 'sess-cap', 'first', deliver)!
     for (let i = 1; i <= 256; i++) {
-      store.stage('sess-cap', `cap-${i}`, 0, 'lead', 'sess-cap', `msg-${i}`, deliver)
+      store.stage('sess-cap', `cap-${i}`, 'lead', 'sess-cap', `msg-${i}`, deliver)
     }
     expect((await store.confirm('sess-cap', 'cap-0', first.token)).status).toBe('expired')
     expect(store.cancel('sess-cap', 'cap-0', first.token)).toBe('expired')
@@ -906,5 +906,69 @@ describe('BubbleDock 待确认回传交互', () => {
       await tick()
     })
     expect(container.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('clearHistory 不得将在途 sending 状态的 confirmReply 误标为 cancelled', async () => {
+    let resolveConfirmSuccess!: (v: { kind: 'success'; text: string }) => void
+    let resolveConfirmError!: (v: { kind: 'error'; text: string }) => void
+    const confirmReply = vi.fn()
+      .mockImplementationOnce(() => new Promise(r => { resolveConfirmSuccess = r }))
+      .mockImplementationOnce(() => new Promise(r => { resolveConfirmError = r }))
+
+    const store = new BubbleStore({
+      run: async (_s, id) => ({
+        kind: 'success',
+        text: 'ans',
+        pendingReply: {
+          id,
+          token: 'tok-inflight-clear-test',
+          target: 'lead',
+          targetSessionId: 'sess-inflight',
+          text: '待发内容',
+          expiresAt: Date.now() + 60_000,
+        },
+      }),
+      close: async () => ({ kind: 'success', text: '' }),
+      clearHistory: async () => ({ cleared: 1, count: 0, maxExchanges: 20 }),
+      confirmReply,
+    }, translate('zh'))
+
+    const statesSuccess: Array<string | undefined> = []
+    const statesError: Array<string | undefined> = []
+    const id1 = await store.ask('sess-inflight', 'q1')
+    await tick()
+    const unsub1 = store.subscribe(() => {
+      statesSuccess.push(store.getSnapshot().find(b => b.id === id1)?.replyState)
+    })
+
+    const confirmPromise1 = store.confirmReply(id1)
+    expect(store.getSnapshot().find(b => b.id === id1)?.replyState).toBe('sending')
+    await store.clearHistory('sess-inflight')
+    // 清空记忆完成后，在途 sending 气泡不得被置为 cancelled 或清掉 pendingReply
+    expect(store.getSnapshot().find(b => b.id === id1)?.replyState).toBe('sending')
+    expect(store.getSnapshot().find(b => b.id === id1)?.pendingReply).toBeDefined()
+
+    resolveConfirmSuccess({ kind: 'success', text: 'ok' })
+    await confirmPromise1
+    unsub1()
+    expect(store.getSnapshot().find(b => b.id === id1)?.replyState).toBe('sent')
+    expect(statesSuccess).not.toContain('cancelled')
+
+    const id2 = await store.ask('sess-inflight', 'q2')
+    await tick()
+    const unsub2 = store.subscribe(() => {
+      statesError.push(store.getSnapshot().find(b => b.id === id2)?.replyState)
+    })
+    const confirmPromise2 = store.confirmReply(id2)
+    expect(store.getSnapshot().find(b => b.id === id2)?.replyState).toBe('sending')
+    await store.clearHistory('sess-inflight')
+    expect(store.getSnapshot().find(b => b.id === id2)?.replyState).toBe('sending')
+    expect(store.getSnapshot().find(b => b.id === id2)?.pendingReply).toBeDefined()
+
+    resolveConfirmError({ kind: 'error', text: '已失效' })
+    await confirmPromise2
+    unsub2()
+    expect(store.getSnapshot().find(b => b.id === id2)?.replyState).toBe('error')
+    expect(statesError).not.toContain('cancelled')
   })
 })

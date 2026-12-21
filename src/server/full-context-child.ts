@@ -52,26 +52,6 @@ interface FullContextRuntime {
   llm: LlmModule
 }
 
-const HARD_SUBAGENT_ERROR_CODES = new Set([
-  'DEPTH_EXCEEDED',
-  'INVALID_DEPTH',
-  'ACTIVATION_LIMIT_REACHED',
-  'DRAINING',
-  'ACTIVATION_CLOSING',
-  'UNAUTHORIZED',
-  'DUPLICATE_CHILD',
-  'PROVIDER_CHANGED',
-])
-
-function isHardPolicyError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false
-  const name = (error as { name?: unknown }).name
-  const code = (error as { code?: unknown }).code
-  if (name === 'SubagentDepthError') return true
-  if (typeof code === 'string' && HARD_SUBAGENT_ERROR_CODES.has(code)) return true
-  return false
-}
-
 /** 判断父会话事件流尾部是否存在尚未以 `turn/end` 收尾的开放 turn。 */
 export function hasOpenTurnEvents(events: readonly { type?: string }[]): boolean {
   let open = false
@@ -691,8 +671,7 @@ export async function startFullContextChild(input: FullContextChildInput): Promi
     }
   } catch (error) {
     pendingLaunches.delete(promptBlocks)
-    if (input.signal.aborted || isHardPolicyError(error)) throw error
-    // setup 失败（如反馈桥注册冲突、非取消硬错误等）不静默回退绕过安全约束。
+    // setup 失败（取消、容量耗尽、权限/反馈桥注册冲突等）不静默回退绕过安全约束。
     throw error
   } finally {
     pendingLaunches.delete(promptBlocks)

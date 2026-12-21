@@ -22,9 +22,9 @@ export declare class PendingReplies {
     private readonly consumedKeys;
     constructor(ttlMs?: number);
     private keyOf;
-    stage(sessionId: string, id: string, historyEpoch: number, target: string, targetSessionId: string, text: string, deliver: () => void | Promise<void>, boundToken?: string): PendingReplyInfo | undefined;
-    hasReady(sessionId: string, id: string, expectedEpoch?: number): boolean;
-    takeReady(sessionId: string, id: string, expectedEpoch?: number): PendingReplyInfo | undefined;
+    stage(sessionId: string, id: string, target: string, targetSessionId: string, text: string, deliver: () => void | Promise<void>, boundToken?: string): PendingReplyInfo | undefined;
+    hasReady(sessionId: string, id: string): boolean;
+    takeReady(sessionId: string, id: string): PendingReplyInfo | undefined;
     /** 仅返回预览正文与目标（不含 token）；严格校验会话与客户端凭据。 */
     getPreview(sessionId: string, id: string, replyNonce: string): PendingReplyPreview | undefined;
     discard(sessionId: string, id: string): boolean;

@@ -97,11 +97,12 @@ export class BubbleStore {
       // 推进 refresh 版本使并发在途的旧刷新失效，清空结果不会被旧计数覆盖。
       this.refreshVersions.set(sessionId, (this.refreshVersions.get(sessionId) ?? 0) + 1)
       this.memoryBySession.set(sessionId, status)
-      // 清空当前会话记忆会同步作废服务端待确认回传，立即移除清空前气泡上已失效的确认卡。
+      // 清空当前会话记忆会同步作废服务端待确认回传，立即移除清空前气泡上已失效的确认卡；跳过已在途发送中的 confirmReply 避免状态跳变。
       this.publish(this.snapshot.map(item => (
         item.sessionId === sessionId
           && (this.bubbleClearEpoch.get(item.id) ?? 0) < nextEpoch
           && item.pendingReply !== undefined
+          && item.replyState !== 'sending'
           ? { ...item, pendingReply: undefined, replyState: item.replyState === 'sent' ? 'sent' : 'cancelled', replyError: undefined }
           : item
       )))

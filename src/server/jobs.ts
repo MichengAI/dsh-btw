@@ -146,7 +146,6 @@ export class SideJobs {
         return this.pendingReplies.stage(
           scope,
           id,
-          0,
           staged.target,
           staged.targetSessionId,
           staged.text,

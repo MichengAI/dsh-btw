@@ -6,7 +6,6 @@ interface StoredPendingReply {
   readonly preview: PendingReplyPreview
   readonly token: string
   readonly sessionId: string
-  readonly historyEpoch: number
   readonly deliver: () => void | Promise<void>
 }
 
@@ -48,7 +47,6 @@ export class PendingReplies {
   stage(
     sessionId: string,
     id: string,
-    historyEpoch: number,
     target: string,
     targetSessionId: string,
     text: string,
@@ -73,20 +71,16 @@ export class PendingReplies {
       text,
       expiresAt: Date.now() + this.ttlMs,
     }
-    this.pending.set(key, { preview, token, sessionId, historyEpoch, deliver })
+    this.pending.set(key, { preview, token, sessionId, deliver })
     this.expiredKeys.delete(key)
     return { ...preview, token }
   }
 
-  hasReady(sessionId: string, id: string, expectedEpoch?: number): boolean {
+  hasReady(sessionId: string, id: string): boolean {
     this.prune()
     const key = this.keyOf(sessionId, id)
     const entry = this.pending.get(key)
     if (!entry) return false
-    if (expectedEpoch !== undefined && entry.historyEpoch !== expectedEpoch) {
-      this.pending.delete(key)
-      return false
-    }
     if (Date.now() > entry.preview.expiresAt) {
       this.pending.delete(key)
       this.recordExpired(key)
@@ -95,8 +89,8 @@ export class PendingReplies {
     return true
   }
 
-  takeReady(sessionId: string, id: string, expectedEpoch?: number): PendingReplyInfo | undefined {
-    if (!this.hasReady(sessionId, id, expectedEpoch)) return undefined
+  takeReady(sessionId: string, id: string): PendingReplyInfo | undefined {
+    if (!this.hasReady(sessionId, id)) return undefined
     const entry = this.pending.get(this.keyOf(sessionId, id))
     if (!entry) return undefined
     return { ...entry.preview, token: entry.token }
