@@ -27,6 +27,7 @@
 - **Independent answer bubbles**: render Markdown and formulas, copy answers, collapse, expand, and close individual bubbles. Multiple answers can stay visible.
 - **Keep the main task going**: side questions are answered separately and by default do not add answers to the main conversation.
 - **Return on request**: when you want the conclusion available to the main conversation, ask for it in the question ("send the answer back to the main conversation") and the side ask uses `send_message` to deliver a self-contained answer to the main session. It does not send anything when you did not ask.
+- **Side-question history**: later side questions in the same main session see the latest 20 side-question exchanges kept in memory.
 - **Cancel anytime**: close a bubble while it is answering to cancel that question.
 - **Full i18n & Themes**: follow DSH light and dark themes with complete native support for all 8 official DeepSeek Harness languages (English, Chinese, Japanese, Spanish, French, German, Russian, Portuguese).
 
