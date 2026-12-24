@@ -84,9 +84,9 @@ Para obter um ambiente de trabalho completo em desktop, baixe o [DSH Codex Deskt
 ## Pré-requisitos
 
 - DeepSeek Harness instalado.
-- Intervalo de suporte do host: DeepSeek Harness a partir de `0.2.2-rc.1` (`>=0.2.2-rc.1 <0.4.0-0`), verificado em `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` e `0.3.0-rc.4`. Atualizações dentro da mesma geração não requerem aguardar novas versões do plugin. Nos hosts 0.3.x o runtime de subagentes seleciona apenas turnos concluídos; quando há um turno em andamento, o BTW preserva a pergunta, chamadas e resultados completos por meio de um subagente temporário bifurcado sem reexecutar chamadas em andamento (atribuindo qualquer envio como mensagem de agente) e recua para um resumo somente leitura em hosts restritos.
+- Intervalo de suporte do host: DeepSeek Harness a partir de `0.2.2-rc.1` (`>=0.2.2-rc.1 <0.5.0-0`), verificado em `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.4`, `0.3.0-rc.5` e `0.4.0-alpha.1`. Atualizações dentro da mesma geração não requerem aguardar novas versões do plugin. Nos hosts 0.3.x e 0.4.x o runtime de subagentes seleciona apenas turnos concluídos; quando há um turno em andamento, o BTW preserva a pergunta, chamadas e resultados completos por meio de um subagente temporário bifurcado sem reexecutar chamadas em andamento (atribuindo qualquer envio como mensagem de agente) e recua para um resumo somente leitura em hosts restritos.
 - Suporte a idiomas: todos os 8 idiomas integrados (português, inglês, chinês, japonês, espanhol, francês, alemão, russo) são selecionáveis nativamente.
-- Hosts anteriores a `0.2.2-rc.1` (incluindo as séries 0.2.0 e 0.2.1) não são mais suportados. Versões não suportadas e modificações destrutivas da geração `0.4.0` serão interceptadas pela barreira de versão. Usuários de hosts anteriores devem permanecer em `1.3.12`; usuários de `0.1.x` devem instalar `0.1.24`.
+- Hosts anteriores a `0.2.2-rc.1` (incluindo as séries 0.2.0 e 0.2.1) não são mais suportados. Versões não suportadas e modificações destrutivas da geração `0.5.0` serão interceptadas pela barreira de versão. Usuários de hosts anteriores devem permanecer em `1.3.12`; usuários de `0.1.x` devem instalar `0.1.24`.
 - Node.js 22+, comando `dsh` funcional no terminal.
 
 ## Instalação
@@ -211,7 +211,7 @@ npm run check
 
 O comando `npm run check` executa verificação de tipos, testes e compilação.
 
-A base de referência de desenvolvimento e compilação é `0.3.0-rc.4`. O comando `npm run test:compat` compila com essa base e executa a suíte de testes nas versões isoladas do host. Testes de componentes DOM não substituem a validação real em navegadores.
+A base de referência de desenvolvimento e compilação é `0.4.0-alpha.1`. O comando `npm run test:compat` compila com essa base e executa a suíte de testes nas versões isoladas do host. Testes de componentes DOM não substituem a validação real em navegadores.
 
 Tanto o GitHub quanto o npm contêm a pasta executável `lib`; após modificar o código-fonte, execute `npm run build` antes de fazer o commit.
 

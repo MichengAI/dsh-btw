@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.1] - 2026-12-24
+
+- **Supports DeepSeek Harness `0.4.0-alpha.1` and widens the version gate to `<0.5.0-0`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings now run on DeepSeek Harness `0.4.0-alpha.1` while keeping full backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4` and `0.3.0-rc.5`).
+- **In-flight side questions adapted for `0.4.0`**: Updated the in-flight side-question startup flow to match the new session-fork lifecycle and delegated permission handling in `0.4.0-alpha.1`, keeping complete open-turn context without replaying in-flight tool calls.
+- **Updated compatibility matrix and documentation**: Compatibility is now verified on `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`, and all localized README compatibility notes have been updated to match.
+
 ## [1.5.0] - 2026-12-21
 
 - **Short-term continuous side-question memory per session**: Keeps up to 20 recent successful side-question exchanges in memory for the current main conversation so follow-up questions carry context automatically (cleared on restart). Closing a bubble forgets its matching memory entry, and a **Clear memory** control with a confirmation dialog sits above the composer while retaining the current memory count across page refreshes. Short-term memory entries, one-time confirmation credentials, and unconfirmed reply previews are not written to the main conversation command log; per the host contract, final answers remain in the host command log, and on DSH `0.3.x` in-flight side questions may leave host-managed child session records that clearing plugin memory does not delete.
