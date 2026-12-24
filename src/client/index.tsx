@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MessageCircle } from 'lucide-react'
-import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, HISTORY_COMMAND, INTERNAL_COMMANDS, JOB_ROUTE_PATH, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, REPLY_CANCEL_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND, type PendingReplyPreview, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared'
+import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, HISTORY_COMMAND, HISTORY_ROUTE_PATH, INTERNAL_COMMANDS, JOB_ROUTE_PATH, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, REPLY_CANCEL_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND, type PendingReplyPreview, type SideHistorySnapshot, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared'
 import { BubbleStore, SideRequestNotStartedError } from './bubbles'
 import { BubbleDock } from './BubbleView'
 import { QuoteStore } from './quotes'
@@ -138,10 +138,13 @@ export function apply(ctx: Context): void {
     return { kind: response.value.result.kind, text: response.value.result.text ?? '' }
   }
 
+  let jobRoutesUnavailable = false
+  let historyRouteUnavailable = false
+
   const pollResult = async (session: string, id: string, signal: AbortSignal): Promise<SideResult> => {
     const startTime = Date.now()
     let delay = 50
-    let httpAvailable = typeof window !== 'undefined' && typeof window.fetch === 'function'
+    let httpAvailable = !jobRoutesUnavailable && typeof window !== 'undefined' && typeof window.fetch === 'function'
     let commandQueryAttempts = 0
     let consecutiveFailures = 0
     let firstFailureTime = 0
@@ -163,6 +166,7 @@ export function apply(ctx: Context): void {
           const resp = await window.fetch(`${JOB_ROUTE_PATH}?session=${encodeURIComponent(session)}&id=${encodeURIComponent(id)}`, { signal })
           if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
             httpAvailable = false
+            jobRoutesUnavailable = true
           } else if (resp.ok) {
             transportSuccess = true
             status = await resp.json() as SideJobStatus
@@ -285,10 +289,39 @@ export function apply(ctx: Context): void {
     return JSON.parse(result.text) as SideHistoryStatus
   }
 
+  const parseHistorySnapshot = (value: unknown): SideHistorySnapshot | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined
+    const data = value as Partial<SideHistorySnapshot>
+    if (typeof data.count !== 'number' || typeof data.maxExchanges !== 'number' || !Array.isArray(data.exchanges)) return undefined
+    if (data.generation !== undefined && typeof data.generation !== 'number') return undefined
+    if (!data.exchanges.every(item => item && typeof item === 'object'
+      && typeof item.id === 'string' && typeof item.question === 'string' && typeof item.answer === 'string')) return undefined
+    return data as SideHistorySnapshot
+  }
+
+  /** 非日志 GET 路由提供可恢复历史；轮询不走命令通道，首次加载在路由不可用时回退为只读计数。 */
+  const fetchHistory = async (session: string, periodic = false): Promise<SideHistoryStatus | SideHistorySnapshot> => {
+    if (!jobRoutesUnavailable && !historyRouteUnavailable && typeof window !== 'undefined' && typeof window.fetch === 'function') {
+      try {
+        const resp = await window.fetch(`${HISTORY_ROUTE_PATH}?session=${encodeURIComponent(session)}`, { cache: 'no-store' })
+        if (resp.ok) {
+          const snapshot = parseHistorySnapshot(await resp.json())
+          if (snapshot) return snapshot
+        } else if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
+          historyRouteUnavailable = true
+        }
+      } catch {
+        // 传输故障时仅在首次加载回退命令通道；周期轮询静默等待下一次重试。
+      }
+    }
+    if (periodic) throw new Error(t('error.network'))
+    return parseHistoryStatus(await execute(session, `/${HISTORY_COMMAND}`))
+  }
+
   const store = new BubbleStore({
     run: (session, id, question, signal, reference) => runWithRecovery(session, id, question, signal, reference),
     close: (session, id) => execute(session, `/${CLOSE_COMMAND} ${id}`),
-    history: async session => parseHistoryStatus(await execute(session, `/${HISTORY_COMMAND}`)),
+    history: (session, periodic) => fetchHistory(session, periodic),
     clearHistory: async session => parseHistoryStatus(await execute(session, `/${CLEAR_HISTORY_COMMAND}`)),
     confirmReply: (session, id, token) => execute(session, `/${REPLY_CONFIRM_COMMAND} ${JSON.stringify({ id, token })}`),
     cancelReply: (session, id, token) => execute(session, `/${REPLY_CANCEL_COMMAND} ${JSON.stringify({ id, token })}`),

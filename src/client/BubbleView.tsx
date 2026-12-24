@@ -5,6 +5,8 @@ import { AnswerMarkdown } from './answer-markdown'
 import type { Bubble, BubbleStore } from './bubbles'
 import type { BtwTranslate } from '../locales'
 
+const HISTORY_POLL_MS = 5_000
+
 export function BubbleView({ item, close, t, collapsed, onToggleCollapse, onConfirmReply, onCancelReply }: {
   item: Bubble
   close: () => void
@@ -96,6 +98,19 @@ export function BubbleDock({ store, sessionId, t }: { store: BubbleStore; sessio
     setClearError('')
     setManual(undefined)
     void store.refreshHistory(sessionId)
+    const poll = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') void store.refreshHistory(sessionId, true)
+    }
+    const onVisibility = () => { if (document.visibilityState === 'visible') void store.refreshHistory(sessionId, true) }
+    const onFocus = () => { void store.refreshHistory(sessionId, true) }
+    const timer = typeof setInterval === 'function' ? setInterval(poll, HISTORY_POLL_MS) : undefined
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+    if (typeof window !== 'undefined') window.addEventListener('focus', onFocus)
+    return () => {
+      if (timer !== undefined) clearInterval(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus)
+    }
   }, [store, sessionId])
 
   useEffect(() => {

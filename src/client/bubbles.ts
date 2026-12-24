@@ -1,4 +1,4 @@
-import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, type PendingReplyInfo, type SideHistoryStatus, type SideResult } from '../shared'
+import { MAX_QUESTION_LENGTH, MAX_REFERENCE_LENGTH, type PendingReplyInfo, type SideExchange, type SideHistorySnapshot, type SideHistoryStatus, type SideResult } from '../shared'
 import { translate, type BtwTranslate } from '../locales'
 import { MAX_SIDE_HISTORY_EXCHANGES } from '../limits'
 
@@ -29,7 +29,7 @@ export interface Bubble {
 export interface SideTransport {
   run(session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult>
   close(session: string, id: string): Promise<SideResult>
-  history?(session: string): Promise<SideHistoryStatus>
+  history?(session: string, periodic?: boolean): Promise<SideHistoryStatus | SideHistorySnapshot>
   clearHistory?(session: string): Promise<SideHistoryStatus>
   confirmReply?(session: string, id: string, token: string): Promise<SideResult>
   cancelReply?(session: string, id: string, token: string): Promise<SideResult>
@@ -51,6 +51,8 @@ export class BubbleStore {
   private readonly closeFenced = new Set<string>()
   private readonly admitting = new Set<string>()
   private readonly memoryBySession = new Map<string, SideHistoryStatus>()
+  private readonly backedGenerations = new Map<string, number>()
+  private readonly detachedBubbles = new Set<string>()
   private readonly refreshVersions = new Map<string, number>()
   private readonly clearEpochs = new Map<string, number>()
   private readonly clearInFlightVersions = new Map<string, number>()
@@ -65,22 +67,30 @@ export class BubbleStore {
     return this.clearEpochs.get(sessionId) ?? 0
   }
 
-  async refreshHistory(sessionId: string): Promise<SideHistoryStatus> {
+  async refreshHistory(sessionId: string, periodic = false): Promise<SideHistoryStatus> {
     if (!this.transport.history || this.disposed) return this.getMemoryStatus(sessionId)
     const version = (this.refreshVersions.get(sessionId) ?? 0) + 1
     const startClearEpoch = this.clearEpochOf(sessionId)
     this.refreshVersions.set(sessionId, version)
     try {
-      const status = await this.transport.history(sessionId)
+      const result = periodic ? await this.transport.history(sessionId, true) : await this.transport.history(sessionId)
       if (
-        !this.disposed
-        && (this.refreshVersions.get(sessionId) ?? 0) === version
-        && this.clearEpochOf(sessionId) === startClearEpoch
-      ) {
-        this.memoryBySession.set(sessionId, status)
-        this.notify()
+        this.disposed
+        || (this.refreshVersions.get(sessionId) ?? 0) !== version
+        || this.clearEpochOf(sessionId) !== startClearEpoch
+      ) return this.getMemoryStatus(sessionId)
+      const { exchanges, ...status } = result as SideHistoryStatus & { exchanges?: readonly SideExchange[] }
+      const statusOnly: SideHistoryStatus = {
+        count: status.count,
+        maxExchanges: status.maxExchanges,
+        ...(status.totalChars === undefined ? {} : { totalChars: status.totalChars }),
+        ...(status.maxSessionChars === undefined ? {} : { maxSessionChars: status.maxSessionChars }),
+        ...(status.generation === undefined ? {} : { generation: status.generation }),
       }
-      return status
+      this.memoryBySession.set(sessionId, statusOnly)
+      if (Array.isArray(exchanges)) this.hydrate(sessionId, exchanges, status.generation ?? 0)
+      else this.notify()
+      return statusOnly
     } catch {
       return this.getMemoryStatus(sessionId)
     }
@@ -96,6 +106,8 @@ export class BubbleStore {
       this.clearEpochs.set(sessionId, nextEpoch)
       // 推进 refresh 版本使并发在途的旧刷新失效，清空结果不会被旧计数覆盖。
       this.refreshVersions.set(sessionId, (this.refreshVersions.get(sessionId) ?? 0) + 1)
+      // 清空只释放模型记忆，已打开的气泡转为本地保留直至用户关闭或页面刷新。
+      this.detachSessionBubbles(sessionId)
       this.memoryBySession.set(sessionId, status)
       // 清空当前会话记忆会同步作废服务端待确认回传，立即移除清空前气泡上已失效的确认卡；跳过已在途发送中的 confirmReply 避免状态跳变。
       this.publish(this.snapshot.map(item => (
@@ -263,6 +275,63 @@ export class BubbleStore {
     this.disposed = true
     await Promise.all(this.snapshot.map(item => this.close(item.id)))
   }
+
+  private detachSessionBubbles(sessionId: string): void {
+    for (const item of this.snapshot) {
+      if (item.sessionId === sessionId) this.detachedBubbles.add(item.id)
+    }
+  }
+
+  /**
+   * 用服务端短期记忆校准当前会话的已完成气泡：
+   * - 本地已有的成功气泡保留完整答案、引用和回传确认状态，不被历史截断文本覆盖；
+   * - 服务端新增的问答按时间顺序恢复为已完成气泡；
+   * - 服务端已删除或淘汰的问答移除对应气泡，实现跨标签页同步遗忘；
+   * - 回答中/关闭中/出错及已脱离历史的气泡留在本地，直到各自流程收敛或被用户关闭。
+   */
+  private hydrate(sessionId: string, exchanges: readonly SideExchange[], generation: number): void {
+    const serverById = new Map(exchanges.map(exchange => [exchange.id, exchange]))
+    const current = this.snapshot.filter(item => item.sessionId === sessionId)
+    const nextSession: Bubble[] = []
+    const seen = new Set<string>()
+    for (const item of current) {
+      const exchange = serverById.get(item.id)
+      if (exchange) {
+        seen.add(item.id)
+        this.detachedBubbles.delete(item.id)
+        this.backedGenerations.set(item.id, generation)
+        nextSession.push(item.phase === 'error' && !item.closeFailed
+          ? { id: exchange.id, sessionId, question: exchange.question, answer: exchange.answer, phase: 'done' }
+          : item)
+        continue
+      }
+      const backed = this.backedGenerations.get(item.id)
+      // 只有已在本代次历史中出现、随后消失的气泡才视为被远端删除；从未入史或属于旧代次的气泡按清空语义本地保留。
+      const retainedFromClear = backed !== undefined && backed !== generation
+      if (retainedFromClear) this.detachedBubbles.add(item.id)
+      if (this.detachedBubbles.has(item.id) || retainedFromClear || backed === undefined
+        || item.phase === 'answering' || item.phase === 'closing' || item.phase === 'error' || item.closeFailed) {
+        nextSession.push(item)
+      } else {
+        this.backedGenerations.delete(item.id)
+        this.detachedBubbles.delete(item.id)
+        this.bubbleClearEpoch.delete(item.id)
+      }
+    }
+    for (const exchange of exchanges) {
+      if (seen.has(exchange.id)) continue
+      seen.add(exchange.id)
+      this.detachedBubbles.delete(exchange.id)
+      this.backedGenerations.set(exchange.id, generation)
+      nextSession.push({ id: exchange.id, sessionId, question: exchange.question, answer: exchange.answer, phase: 'done' })
+    }
+    const next = [...this.snapshot.filter(item => item.sessionId !== sessionId), ...nextSession]
+    if (JSON.stringify(next) === JSON.stringify(this.snapshot)) {
+      this.notify()
+      return
+    }
+    this.publish(next)
+  }
   private dropIfCloseCannotFinish(id: string): void {
     if (!this.closeFenced.has(id)) return
     const end = this.runEnd.get(id)
@@ -273,6 +342,8 @@ export class BubbleStore {
     this.runEnd.delete(id)
     this.closeFenced.delete(id)
     this.bubbleClearEpoch.delete(id)
+    this.detachedBubbles.delete(id)
+    this.backedGenerations.delete(id)
     this.publish(this.snapshot.filter(item => item.id !== id))
   }
   private update(id: string, patch: Partial<Bubble>): void { this.publish(this.snapshot.map(item => item.id === id ? { ...item, ...patch } : item)) }

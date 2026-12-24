@@ -416,6 +416,61 @@ it('所有查询通道持续网络报错且达到连续失败上限时，判定�
   }
 })
 
+it('历史快照优先走非日志 GET 路由并恢复气泡，不占用命令通道', async () => {
+  const h = await setup()
+  try {
+    const snapshot = {
+      count: 2,
+      maxExchanges: 20,
+      generation: 3,
+      exchanges: [
+        { id: 'http-restore-1', question: '路由恢复问题', answer: '路由恢复回答' },
+        { id: 'http-restore-2', question: '最新问题', answer: '最新回答' },
+      ],
+    }
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, json: async () => snapshot }))
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/michengai-btw/history?session=main')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' })
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(store.getSnapshot()).toMatchObject([
+      { id: 'http-restore-1', sessionId: 'main', question: '路由恢复问题', answer: '路由恢复回答', phase: 'done' },
+      { id: 'http-restore-2', sessionId: 'main', question: '最新问题', answer: '最新回答', phase: 'done' },
+    ])
+    expect(store.getMemoryStatus('main')).toMatchObject({ count: 2, generation: 3 })
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('历史路由返回 404 时首次加载回退为只读计数，周期轮询不重复请求或写入命令日志', async () => {
+  const h = await setup()
+  try {
+    h.execute.mockResolvedValue({ ok: true, value: { result: { kind: 'success', text: JSON.stringify({ count: 2, maxExchanges: 20, generation: 1 }) } } })
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 404 }))
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(h.execute).toHaveBeenCalledTimes(1)
+    expect(h.execute.mock.calls[0]?.[1]).toBe('/btw-history')
+    expect(store.getMemoryStatus('main')).toMatchObject({ count: 2, generation: 1 })
+    expect(store.getSnapshot()).toEqual([])
+
+    await store.refreshHistory('main', true)
+    await store.refreshHistory('main', true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(h.execute).toHaveBeenCalledTimes(1)
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
 it('conversation.chat.commandview 槽覆盖所有内部命令且返回 null，防止渲染通用命令卡片', async () => {
   const h = await setup()
   try {
