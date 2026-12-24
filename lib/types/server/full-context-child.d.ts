@@ -43,7 +43,6 @@ export declare function createFullContextExternalProvider(): {
     capabilities: {
         agentOptions: boolean;
         agentPreset: boolean;
-        outputSchema: boolean;
         depthLimit: boolean;
     };
     inheritsParentContext: boolean;

@@ -279,7 +279,7 @@ export async function buildSideAskSeed(
 export function createContextInclusiveForkProvider(onFallback?: (error: unknown) => void) {
   return {
     name: CONTEXT_INCLUSIVE_FORK_PROVIDER,
-    capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+    capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
     inheritsParentContext: true,
     // 0.3.0-alpha.1+ 的准入标记；老宿主忽略该字段，继续用下面的 prepareContinuable。
     continuable: true as const,

@@ -71,7 +71,6 @@ export declare function createContextInclusiveForkProvider(onFallback?: (error: 
     capabilities: {
         agentOptions: boolean;
         agentPreset: boolean;
-        outputSchema: boolean;
         depthLimit: boolean;
     };
     inheritsParentContext: boolean;

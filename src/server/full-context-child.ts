@@ -64,13 +64,13 @@ export function hasOpenTurnEvents(events: readonly { type?: string }[]): boolean
 
 /** 同步判断宿主是否同时具备真实 AgentRegistry 与完整 SubagentRuntime。 */
 export function canStartFullContext(ctx: Context): boolean {
-  const agents = ctx.get('agents') as { create?: unknown } | undefined
+  const agents = ctx.get('agents') as { create?: unknown; createFromData?: unknown } | undefined
   const subagents = ctx.get('subagents') as {
     capacityOf?: unknown
     resolveName?: unknown
     startActivation?: unknown
   } | undefined
-  return typeof agents?.create === 'function'
+  return (typeof agents?.createFromData === 'function' || typeof agents?.create === 'function')
     && typeof subagents?.capacityOf === 'function'
     && typeof subagents.resolveName === 'function'
     && typeof subagents.startActivation === 'function'
@@ -409,7 +409,8 @@ async function launchManagedChild(
   const { input, events, seed, runtime } = launch
   const { ctx, parent } = input
   const agents = ctx.get('agents') as {
-    create: (options: unknown) => Promise<AgentHandle>
+    create?: (options: unknown) => Promise<AgentHandle>
+    createFromData?: (data: unknown, options: unknown) => Promise<AgentHandle>
   }
   const subagents = ctx.get('subagents') as {
     resolveMaxDepth?: (configured?: undefined) => number | undefined
@@ -478,90 +479,131 @@ async function launchManagedChild(
     releaseGuard?.()
   }
 
+  const setup = async (childCtx: Context, child: Agent) => {
+    await applyChildComposition(childCtx, parent, {})
+    if (typeof snapshotSubagentDescriptor === 'function') {
+      try {
+        ;(child.session.append as (type: string, data: unknown) => unknown)('subagent/descriptor', snapshotSubagentDescriptor({
+          mode: 'one-shot',
+          provider: FULL_CONTEXT_EXTERNAL_PROVIDER,
+          label: input.label,
+        }))
+      } catch {
+        // 仅作元数据补充；不支持时不影响核心隔离。
+      }
+    }
+    input.guard.own?.(child)
+    releaseChildGuard = childCtx.tools.guard(input.guard)
+    try {
+      releaseFeedbackBridge = installFeedbackBridge(
+        childCtx,
+        child,
+        parent,
+        runtime.llm.createUserMessage as unknown as CreateUserMessageFn,
+        input.label,
+        {
+          target: input.replyTarget,
+          stage: input.stageReply,
+          resolveParent: input.resolveParent,
+        },
+      )
+    } catch (error) {
+      // 注册冲突等硬错误不得静默吞掉或回退到普通旁问。
+      bridgeRegisterError = error
+      throw error
+    }
+    if (releaseFeedbackBridge === undefined) {
+      releaseDenyReply = input.guard.denyReply(input.childId)
+    }
+    try {
+      const listAgentsBridge = installListAgentsBridge(
+        childCtx,
+        child,
+        parent,
+        rootAgentName,
+        input.allowedTools,
+        input.resolveParent,
+      )
+      releaseListAgentsBridge = listAgentsBridge?.release
+      listAgentsBridgeAvailable = listAgentsBridge?.available === true
+    } catch (error) {
+      bridgeRegisterError = error
+      throw error
+    }
+    try {
+      releaseIdentityOverride = shadowChildIdentityContext(childCtx, {
+        replyTarget: input.replyTarget,
+        replyField: input.replyField ?? 'agent',
+        replyAvailable: () => releaseFeedbackBridge !== undefined,
+        listAgentsAvailable: () => listAgentsBridgeAvailable && (input.allowedTools?.().includes('list_agents') ?? false),
+      })
+    } catch {
+      // 旧版/极简宿主缺少上下文覆写能力时不阻断启动。
+    }
+    // 0.4.0-alpha.1 起 appendDelegatedPolicyOverrides 新增首个 childCtx 参数（3 参）；0.3.x 为 2 参。
+    if (appendDelegatedPolicyOverrides.length >= 3) {
+      ;(appendDelegatedPolicyOverrides as (ctx: Context, session: Agent['session'], overrides: unknown) => void)(childCtx, child.session, delegatedPolicies)
+    } else {
+      ;(appendDelegatedPolicyOverrides as unknown as (session: Agent['session'], overrides: unknown) => void)(child.session, delegatedPolicies)
+    }
+    if (cwd !== undefined) {
+      const workingDirectory = childCtx.get('workingDirectory') as {
+        set(agent: Agent, path: string, signal?: AbortSignal, host?: unknown): Promise<string>
+      } | undefined
+      if (workingDirectory !== undefined) {
+        const delegatedHost = (delegatedPolicies as { execHosts?: { host?: unknown } }).execHosts?.host
+        if (delegatedHost !== undefined) {
+          await workingDirectory.set(child, cwd, localController.signal, delegatedHost)
+        } else {
+          await workingDirectory.set(child, cwd, localController.signal)
+        }
+      }
+    }
+    localController.signal.throwIfAborted()
+  }
+
+  // 0.4.0-alpha.1 起 agents.create() 拒绝非空 seed/inheritedEventCount/parentSource/meta.isSeeded，
+  // 需改走 parent.session.readonlyView().fork() + agents.createFromData()；
+  // 0.3.x 仍保持原 agents.create() 直建路径以维持老代兼容与既有测试契约。
+  const parentView = typeof (parent.session as { readonlyView?: () => { fork?: unknown } }).readonlyView === 'function'
+    ? (parent.session as { readonlyView: () => { fork?: (id: SessionId, options: unknown) => Promise<unknown> } }).readonlyView()
+    : undefined
+  const useForkData = appendDelegatedPolicyOverrides.length >= 3
+    && typeof agents.createFromData === 'function'
+    && typeof parentView?.fork === 'function'
+
   let handle: AgentHandle
   try {
-    handle = await agents.create({
-      sessionId: input.childId,
-      meta: {
-        ...childSessionMeta(parent, childDepth),
-        isSeeded: true,
-      },
-      seed,
-      inheritedEventCount,
-      parentSource: { sessionId: parent.id, endSeq: inheritedEventCount },
-      agentOptions,
-      signal: localController.signal,
-      setup: async (childCtx: Context, child: Agent) => {
-        await applyChildComposition(childCtx, parent, {})
-        if (typeof snapshotSubagentDescriptor === 'function') {
-          try {
-            ;(child.session.append as (type: string, data: unknown) => unknown)('subagent/descriptor', snapshotSubagentDescriptor({
-              mode: 'one-shot',
-              provider: FULL_CONTEXT_EXTERNAL_PROVIDER,
-              label: input.label,
-            }))
-          } catch {
-            // 仅作元数据补充；不支持时不影响核心隔离。
-          }
-        }
-        input.guard.own?.(child)
-        releaseChildGuard = childCtx.tools.guard(input.guard)
-        try {
-          releaseFeedbackBridge = installFeedbackBridge(
-            childCtx,
-            child,
-            parent,
-            runtime.llm.createUserMessage as unknown as CreateUserMessageFn,
-            input.label,
-            {
-              target: input.replyTarget,
-              stage: input.stageReply,
-              resolveParent: input.resolveParent,
-            },
-          )
-        } catch (error) {
-          // 注册冲突等硬错误不得静默吞掉或回退到普通旁问。
-          bridgeRegisterError = error
-          throw error
-        }
-        if (releaseFeedbackBridge === undefined) {
-          releaseDenyReply = input.guard.denyReply(input.childId)
-        }
-        try {
-          const listAgentsBridge = installListAgentsBridge(
-            childCtx,
-            child,
-            parent,
-            rootAgentName,
-            input.allowedTools,
-            input.resolveParent,
-          )
-          releaseListAgentsBridge = listAgentsBridge?.release
-          listAgentsBridgeAvailable = listAgentsBridge?.available === true
-        } catch (error) {
-          bridgeRegisterError = error
-          throw error
-        }
-        try {
-          releaseIdentityOverride = shadowChildIdentityContext(childCtx, {
-            replyTarget: input.replyTarget,
-            replyField: input.replyField ?? 'agent',
-            replyAvailable: () => releaseFeedbackBridge !== undefined,
-            listAgentsAvailable: () => listAgentsBridgeAvailable && (input.allowedTools?.().includes('list_agents') ?? false),
-          })
-        } catch {
-          // 旧版/极简宿主缺少上下文覆写能力时不阻断启动。
-        }
-        appendDelegatedPolicyOverrides(child.session, delegatedPolicies)
-        if (cwd !== undefined) {
-          const workingDirectory = childCtx.get('workingDirectory') as {
-            set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
-          } | undefined
-          if (workingDirectory !== undefined) await workingDirectory.set(child, cwd, localController.signal)
-        }
-        localController.signal.throwIfAborted()
-      },
-    } as never)
+    if (useForkData) {
+      const boundary = runtime.session.SessionSeq(events.length - 1)
+      const data = await parentView!.fork!(input.childId, {
+        at: boundary,
+        meta: childSessionMeta(parent, childDepth),
+        signal: localController.signal,
+      })
+      handle = await agents.createFromData!(data, {
+        agentOptions,
+        signal: localController.signal,
+        setup,
+      })
+    } else {
+      if (typeof agents.create !== 'function') {
+        throw new Error('host agents service exposes neither createFromData+fork nor create')
+      }
+      handle = await agents.create({
+        sessionId: input.childId,
+        meta: {
+          ...childSessionMeta(parent, childDepth),
+          isSeeded: true,
+        },
+        seed,
+        inheritedEventCount,
+        parentSource: { sessionId: parent.id, endSeq: inheritedEventCount },
+        agentOptions,
+        signal: localController.signal,
+        setup,
+      } as never)
+    }
   } catch (error) {
     await cleanupSetup()
     if (bridgeRegisterError !== undefined) throw bridgeRegisterError
@@ -594,7 +636,6 @@ export function createFullContextExternalProvider() {
     capabilities: {
       agentOptions: true,
       agentPreset: false,
-      outputSchema: false,
       depthLimit: true,
     },
     inheritsParentContext: true,

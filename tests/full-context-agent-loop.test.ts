@@ -648,6 +648,9 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       const seenForkIds: string[] = []
       const origStartActivation = ctx.subagents.startActivation.bind(ctx.subagents)
       const origCreate = ctx.agents.create.bind(ctx.agents)
+      const origCreateFromData = typeof (ctx.agents as any).createFromData === 'function'
+        ? (ctx.agents as any).createFromData.bind(ctx.agents)
+        : undefined
 
       let mode: 'cancel-in-setup' | 'fail-setup' = 'cancel-in-setup'
       const ctrl = new AbortController()
@@ -668,6 +671,20 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
         }
         return origCreate(opts)
       })
+      if (origCreateFromData) {
+        vi.spyOn(ctx.agents as any, 'createFromData').mockImplementation(async (data: any, opts: any) => {
+          const childId = data?.header?.id
+          if (childId && childId !== 'p25-parent' && data?.header?.origin === 'subagent') {
+            seenCreateIds.push(childId)
+            if (mode === 'cancel-in-setup') {
+              await data?.close?.()
+              ctrl.abort(new Error('cancelled during setup'))
+              throw new Error('setup aborted')
+            }
+          }
+          return origCreateFromData(data, opts)
+        })
+      }
 
       class Adapter extends LlmAdapter {
         async resolveModel(provider: string, model: string) { return { provider, id: model, name: model } }
