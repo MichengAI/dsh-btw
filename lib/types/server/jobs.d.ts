@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared';
+import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideHistorySnapshot, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared';
 export { DEFAULT_TIMEOUT_MS };
 import { type BtwLocale } from '../locales';
 import { type CancelReplyOutcome, type ConfirmReplyOutcome } from './pending-replies';
@@ -59,6 +59,7 @@ export declare class SideJobs {
     get size(): number;
     listHistory(scope: string): readonly SideExchange[];
     historyStatus(scope: string): SideHistoryStatus;
+    historySnapshot(scope: string): SideHistorySnapshot;
     clearHistory(scope: string): number;
     confirmReply(scope: string, id: string, token: string): Promise<ConfirmReplyOutcome>;
     cancelReply(scope: string, id: string, token: string): CancelReplyOutcome;

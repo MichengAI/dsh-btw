@@ -9,6 +9,7 @@ export declare const REPLY_CONFIRM_COMMAND = "btw-reply-confirm";
 export declare const REPLY_CANCEL_COMMAND = "btw-reply-cancel";
 export declare const INTERNAL_COMMANDS: readonly ["btw-run", "btw-close", "btw-query", "btw-history", "btw-clear", "btw-reply-confirm", "btw-reply-cancel"];
 export declare const JOB_ROUTE_PATH = "/api/michengai-btw/job";
+export declare const HISTORY_ROUTE_PATH = "/api/michengai-btw/history";
 export declare const PENDING_REPLY_ROUTE_PATH = "/api/michengai-btw/pending-reply";
 export declare const DEFAULT_TIMEOUT_MS = 1800000;
 export type SideJobState = 'running' | 'done' | 'not-found';
@@ -31,6 +32,11 @@ export interface SideHistoryStatus {
     totalChars?: number;
     maxSessionChars?: number;
     cleared?: number;
+    /** 进程内单调递增的清空代次；客户端据此区分“清空记忆”和单条删除。 */
+    generation?: number;
+}
+export interface SideHistorySnapshot extends SideHistoryStatus {
+    exchanges: readonly SideExchange[];
 }
 export interface SideRequest {
     id: string;

@@ -1,4 +1,4 @@
-import { type PendingReplyInfo, type SideHistoryStatus, type SideResult } from '../shared';
+import { type PendingReplyInfo, type SideHistorySnapshot, type SideHistoryStatus, type SideResult } from '../shared';
 import { type BtwTranslate } from '../locales';
 export interface Bubble {
     id: string;
@@ -16,7 +16,7 @@ export interface Bubble {
 export interface SideTransport {
     run(session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult>;
     close(session: string, id: string): Promise<SideResult>;
-    history?(session: string): Promise<SideHistoryStatus>;
+    history?(session: string, periodic?: boolean): Promise<SideHistoryStatus | SideHistorySnapshot>;
     clearHistory?(session: string): Promise<SideHistoryStatus>;
     confirmReply?(session: string, id: string, token: string): Promise<SideResult>;
     cancelReply?(session: string, id: string, token: string): Promise<SideResult>;
@@ -37,6 +37,8 @@ export declare class BubbleStore {
     private readonly closeFenced;
     private readonly admitting;
     private readonly memoryBySession;
+    private readonly backedGenerations;
+    private readonly detachedBubbles;
     private readonly refreshVersions;
     private readonly clearEpochs;
     private readonly clearInFlightVersions;
@@ -47,7 +49,7 @@ export declare class BubbleStore {
     getMemoryStatus: (sessionId: string) => SideHistoryStatus;
     subscribe: (listener: () => void) => (() => void);
     private clearEpochOf;
-    refreshHistory(sessionId: string): Promise<SideHistoryStatus>;
+    refreshHistory(sessionId: string, periodic?: boolean): Promise<SideHistoryStatus>;
     clearHistory(sessionId: string): Promise<SideHistoryStatus>;
     confirmReply(id: string): Promise<void>;
     cancelReply(id: string): Promise<void>;
@@ -55,6 +57,15 @@ export declare class BubbleStore {
     ask(sessionId: string, question: string, reference?: string): Promise<string>;
     close(id: string): Promise<void>;
     dispose(): Promise<void>;
+    private detachSessionBubbles;
+    /**
+     * 用服务端短期记忆校准当前会话的已完成气泡：
+     * - 本地已有的成功气泡保留完整答案、引用和回传确认状态，不被历史截断文本覆盖；
+     * - 服务端新增的问答按时间顺序恢复为已完成气泡；
+     * - 服务端已删除或淘汰的问答移除对应气泡，实现跨标签页同步遗忘；
+     * - 回答中/关闭中/出错及已脱离历史的气泡留在本地，直到各自流程收敛或被用户关闭。
+     */
+    private hydrate;
     private dropIfCloseCannotFinish;
     private remove;
     private update;
