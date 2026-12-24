@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared'
+import { DEFAULT_TIMEOUT_MS, type SideExchange, type SideHistorySnapshot, type SideHistoryStatus, type SideJobStatus, type SideResult } from '../shared'
 export { DEFAULT_TIMEOUT_MS }
 import { translate, type BtwLocale, type BtwTranslate } from '../locales'
 import { SideHistory } from './side-history'
@@ -89,6 +89,10 @@ export class SideJobs {
 
   historyStatus(scope: string): SideHistoryStatus {
     return this.history.status(scope)
+  }
+
+  historySnapshot(scope: string): SideHistorySnapshot {
+    return this.history.snapshot(scope)
   }
 
   clearHistory(scope: string): number {

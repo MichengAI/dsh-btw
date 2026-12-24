@@ -7,7 +7,7 @@ import type { ToolRuntime as RuntimeType } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { apply } from '../src/index'
-import { PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
+import { CLEAR_HISTORY_COMMAND, HISTORY_ROUTE_PATH, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND } from '../src/shared'
 import { translate } from '../src/locales'
 import { SIDE_MAX_OUTPUT_TOKENS } from '../src/limits'
 import { createAnswerOnlyGuard } from '../src/server/tool-guard'
@@ -595,6 +595,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
 
     const jobRoute = registeredRoutes.get('/api/michengai-btw/job')
     expect(jobRoute).toBeDefined()
+    expect(registeredRoutes.get(HISTORY_ROUTE_PATH)).toBeDefined()
     expect(registeredRoutes.get(PENDING_REPLY_ROUTE_PATH)).toBeDefined()
 
     // 未启动任务查询
@@ -613,6 +614,23 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     expect(await doneRes.json()).toEqual({
       state: 'done',
       result: { kind: 'success', text: '路由查询回答' },
+    })
+
+    // 非日志历史快照路由返回可恢复问答与清空代次；缺少会话时拒绝。
+    const historyRoute = registeredRoutes.get(HISTORY_ROUTE_PATH)!
+    expect(await (await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}`))).status).toBe(400)
+    const historyRes = await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}?session=main`))
+    expect(historyRes.headers.get('cache-control')).toBe('no-store')
+    expect(await historyRes.json()).toMatchObject({
+      count: 1,
+      generation: 0,
+      exchanges: [{ id: 'route-test-1', question: '查验', answer: '路由查询回答' }],
+    })
+    await commands.get(CLEAR_HISTORY_COMMAND)!.handler({ agent: { session: { header: { id: 'main' } } }, rawInput: '' } as never)
+    expect(await (await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}?session=main`))).json()).toMatchObject({
+      count: 0,
+      exchanges: [],
+      generation: 1,
     })
 
     await plugin.dispose()
@@ -650,6 +668,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await new Promise(resolve => setTimeout(resolve, 0))
 
     expect(registeredRoutes.get('/api/michengai-btw/job')).toBeDefined()
+    expect(registeredRoutes.get(HISTORY_ROUTE_PATH)).toBeDefined()
     expect(registeredRoutes.get(PENDING_REPLY_ROUTE_PATH)).toBeDefined()
 
     await plugin.dispose()

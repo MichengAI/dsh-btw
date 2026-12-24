@@ -19,6 +19,7 @@ export const INTERNAL_COMMANDS = [
   REPLY_CANCEL_COMMAND,
 ] as const
 export const JOB_ROUTE_PATH = '/api/michengai-btw/job'
+export const HISTORY_ROUTE_PATH = '/api/michengai-btw/history'
 export const PENDING_REPLY_ROUTE_PATH = '/api/michengai-btw/pending-reply'
 export const DEFAULT_TIMEOUT_MS = 1_800_000 // 30 分钟兜底看门狗，防长连接死锁占满并发配额
 
@@ -45,6 +46,12 @@ export interface SideHistoryStatus {
   totalChars?: number
   maxSessionChars?: number
   cleared?: number
+  /** 进程内单调递增的清空代次；客户端据此区分“清空记忆”和单条删除。 */
+  generation?: number
+}
+
+export interface SideHistorySnapshot extends SideHistoryStatus {
+  exchanges: readonly SideExchange[]
 }
 
 export interface SideRequest {

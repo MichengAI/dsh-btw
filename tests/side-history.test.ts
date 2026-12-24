@@ -138,6 +138,66 @@ describe('SideHistory 短期旁问记忆', () => {
     expect(history.list('untouched-b').map(item => item.id)).toEqual(['b-after-ttl'])
   })
 
+  it('snapshot 返回隔离的可恢复问答，清空推进单调代次而不影响其他会话', () => {
+    const history = new SideHistory()
+    expect(history.snapshot('s1')).toEqual({
+      count: 0,
+      maxExchanges: MAX_SIDE_HISTORY_EXCHANGES,
+      totalChars: 0,
+      maxSessionChars: MAX_SIDE_HISTORY_SESSION_CHARS,
+      generation: 0,
+      exchanges: [],
+    })
+
+    history.append('s1', { id: 'restore-1', question: '旧问题', answer: '旧回答' })
+    history.append('s2', { id: 'other-1', question: '其他会话', answer: '其他回答' })
+    const snapshot = history.snapshot('s1')
+    expect(snapshot).toMatchObject({
+      count: 1,
+      generation: 0,
+      exchanges: [{ id: 'restore-1', question: '旧问题', answer: '旧回答' }],
+    })
+    ;(snapshot.exchanges as unknown as Array<{ id: string }>).push({ id: 'tampered' })
+    expect(history.snapshot('s1').exchanges.map(item => item.id)).toEqual(['restore-1'])
+    expect(history.snapshot('s2').generation).toBe(0)
+
+    expect(history.clear('s1')).toBe(1)
+    const cleared = history.snapshot('s1')
+    expect(cleared).toMatchObject({ count: 0, exchanges: [] })
+    expect(cleared.generation).toBeGreaterThan(0)
+
+    history.append('s1', { id: 'restore-2', question: '清空后问题', answer: '清空后回答' })
+    expect(history.snapshot('s1')).toMatchObject({
+      count: 1,
+      generation: cleared.generation,
+      exchanges: [{ id: 'restore-2', question: '清空后问题', answer: '清空后回答' }],
+    })
+    history.clear('s1')
+    const again = history.snapshot('s1')
+    expect(again.count).toBe(0)
+    expect(again.generation).toBeGreaterThan(cleared.generation!)
+    expect(history.snapshot('s2')).toMatchObject({
+      count: 1,
+      generation: 0,
+      exchanges: [{ id: 'other-1' }],
+    })
+  })
+
+  it('只读 snapshot 轮询不刷新活跃时间，历史仍按 TTL 正常过期', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-25T00:00:00Z'))
+    const history = new SideHistory()
+    history.append('polled', { id: 'ttl-1', question: '轮询问题', answer: '轮询回答' })
+
+    vi.advanceTimersByTime(SIDE_HISTORY_TTL_MS - 1_000)
+    expect(history.snapshot('polled')).toMatchObject({ count: 1, exchanges: [{ id: 'ttl-1' }] })
+    expect(history.status('polled').count).toBe(1)
+
+    vi.advanceTimersByTime(2_000)
+    expect(history.snapshot('polled')).toMatchObject({ count: 0, totalChars: 0, exchanges: [] })
+    expect(history.sessionCount).toBe(0)
+  })
+
   it('formatSideHistory 安全转义 XML 闭合标记与伪造角色，并受总字符预算控制', () => {
     expect(formatSideHistory([])).toBe('')
 

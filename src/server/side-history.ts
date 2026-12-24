@@ -7,7 +7,7 @@ import {
   MAX_SIDE_HISTORY_SESSION_CHARS,
   SIDE_HISTORY_TTL_MS,
 } from '../limits'
-import type { SideExchange, SideHistoryStatus } from '../shared'
+import type { SideExchange, SideHistorySnapshot, SideHistoryStatus } from '../shared'
 
 export type { SideExchange } from '../shared'
 
@@ -42,6 +42,8 @@ function escapeXml(raw: string): string {
  */
 export class SideHistory {
   private readonly bySession = new Map<string, SessionHistoryBucket>()
+  private readonly clearGenerations = new Map<string, number>()
+  private generationSeq = 0
 
   get sessionCount(): number {
     this.pruneExpired()
@@ -65,6 +67,21 @@ export class SideHistory {
       maxExchanges: MAX_SIDE_HISTORY_EXCHANGES,
       totalChars: bucket?.totalChars ?? 0,
       maxSessionChars: MAX_SIDE_HISTORY_SESSION_CHARS,
+      generation: this.generationOf(sessionId),
+    }
+  }
+
+  /** 只读快照：供界面恢复与轮询使用，不刷新会话活跃时间，避免阻断 TTL 淘汰。 */
+  snapshot(sessionId: string): SideHistorySnapshot {
+    this.pruneExpired()
+    const bucket = this.bySession.get(sessionId)
+    return {
+      count: bucket?.exchanges.length ?? 0,
+      maxExchanges: MAX_SIDE_HISTORY_EXCHANGES,
+      totalChars: bucket?.totalChars ?? 0,
+      maxSessionChars: MAX_SIDE_HISTORY_SESSION_CHARS,
+      generation: this.generationOf(sessionId),
+      exchanges: bucket?.exchanges.map(item => ({ ...item })) ?? [],
     }
   }
 
@@ -137,22 +154,38 @@ export class SideHistory {
     return true
   }
 
-  /** 清空指定主会话的全部短期记忆。 */
+  /** 清空指定主会话的全部短期记忆，并推进清空代次以通知其他标签页保留已打开的气泡。 */
   clear(sessionId: string): number {
     this.pruneExpired()
     const bucket = this.bySession.get(sessionId)
     const cleared = bucket?.exchanges.length ?? 0
     this.bySession.delete(sessionId)
+    this.clearGenerations.delete(sessionId)
+    this.clearGenerations.set(sessionId, ++this.generationSeq)
+    while (this.clearGenerations.size > MAX_SIDE_HISTORY_SESSIONS) {
+      const oldest = this.clearGenerations.keys().next().value
+      if (oldest === undefined) break
+      this.clearGenerations.delete(oldest)
+    }
     return cleared
   }
 
   dispose(): void {
     this.bySession.clear()
+    this.clearGenerations.clear()
   }
 
   private touch(sessionId: string, bucket: SessionHistoryBucket): void {
     this.bySession.delete(sessionId)
     this.bySession.set(sessionId, bucket)
+  }
+
+  private generationOf(sessionId: string): number {
+    const generation = this.clearGenerations.get(sessionId)
+    if (generation === undefined) return 0
+    this.clearGenerations.delete(sessionId)
+    this.clearGenerations.set(sessionId, generation)
+    return generation
   }
 
   private pruneExpired(): void {

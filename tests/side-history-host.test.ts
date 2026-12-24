@@ -52,6 +52,34 @@ describe('SideJobs 与服务端短期记忆联动', () => {
     ])
   })
 
+  it('historySnapshot 提供可恢复气泡的完整载荷，单删移除条目，清空推进代次', async () => {
+    const jobs = new SideJobs(async req => ({ result: Promise.resolve(ok(`答:${req.id}`)), dispose: async () => {} }))
+
+    await jobs.ask('s1', 'restore-a', '第一问')
+    await jobs.ask('s1', 'restore-b', '第二问')
+    await jobs.ask('s2', 'restore-c', '其他会话')
+
+    expect(jobs.historySnapshot('s1')).toMatchObject({
+      count: 2,
+      generation: 0,
+      exchanges: [
+        { id: 'restore-a', question: '第一问', answer: '答:restore-a' },
+        { id: 'restore-b', question: '第二问', answer: '答:restore-b' },
+      ],
+    })
+
+    await jobs.close('s1', 'restore-a')
+    expect(jobs.historySnapshot('s1')).toMatchObject({
+      count: 1,
+      exchanges: [{ id: 'restore-b', question: '第二问', answer: '答:restore-b' }],
+    })
+
+    const before = jobs.historyStatus('s1').generation!
+    expect(jobs.clearHistory('s1')).toBe(1)
+    expect(jobs.historySnapshot('s1')).toMatchObject({ count: 0, exchanges: [], generation: before + 1 })
+    expect(jobs.historySnapshot('s2')).toMatchObject({ count: 1, exchanges: [{ id: 'restore-c' }], generation: 0 })
+  })
+
   it('失败、超时、显式关闭均不写入历史；传输断线保留恢复与写入语义', async () => {
     vi.useFakeTimers()
     const pendingTimeout = deferred<ReturnType<typeof ok>>()

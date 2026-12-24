@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
-import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, HISTORY_COMMAND, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parsePendingReplyPreviewRequest, parseReplyAction, parseRequest, PENDING_REPLY_ROUTE_PATH, questionWithReference, QUERY_COMMAND, REPLY_CANCEL_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND } from './shared'
+import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, HISTORY_COMMAND, HISTORY_ROUTE_PATH, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parsePendingReplyPreviewRequest, parseReplyAction, parseRequest, PENDING_REPLY_ROUTE_PATH, questionWithReference, QUERY_COMMAND, REPLY_CANCEL_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND } from './shared'
 import { SIDE_MAX_OUTPUT_TOKENS } from './limits'
 import { DEFAULT_TIMEOUT_MS, SideJobs } from './server/jobs'
 import {
@@ -693,6 +693,17 @@ export function apply(ctx: Context, config?: unknown): void {
             ? { state: rawStatus.state, result: { kind: rawStatus.result.kind, text: rawStatus.result.text } }
             : { state: rawStatus.state }
           return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        },
+      }))
+      scope.effect(() => conn.fetch!.register({
+        path: HISTORY_ROUTE_PATH,
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: async (request: Request) => {
+          const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          const session = new URL(request.url).searchParams.get('session')
+          if (!session || session.length > 200) return new Response(JSON.stringify({ error: 'missing session' }), { status: 400, headers })
+          return new Response(JSON.stringify(jobs.historySnapshot(session)), { status: 200, headers })
         },
       }))
       scope.effect(() => conn.fetch!.register({
