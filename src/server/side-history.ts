@@ -44,6 +44,7 @@ export class SideHistory {
   private readonly bySession = new Map<string, SessionHistoryBucket>()
   private readonly clearGenerations = new Map<string, number>()
   private generationSeq = 0
+  private generationEvicted = false
 
   get sessionCount(): number {
     this.pruneExpired()
@@ -62,12 +63,13 @@ export class SideHistory {
   status(sessionId: string): SideHistoryStatus {
     this.pruneExpired()
     const bucket = this.bySession.get(sessionId)
+    const generation = this.generationOf(sessionId)
     return {
       count: bucket?.exchanges.length ?? 0,
       maxExchanges: MAX_SIDE_HISTORY_EXCHANGES,
       totalChars: bucket?.totalChars ?? 0,
       maxSessionChars: MAX_SIDE_HISTORY_SESSION_CHARS,
-      generation: this.generationOf(sessionId),
+      ...(generation === undefined ? {} : { generation }),
     }
   }
 
@@ -75,12 +77,13 @@ export class SideHistory {
   snapshot(sessionId: string): SideHistorySnapshot {
     this.pruneExpired()
     const bucket = this.bySession.get(sessionId)
+    const generation = this.generationOf(sessionId)
     return {
       count: bucket?.exchanges.length ?? 0,
       maxExchanges: MAX_SIDE_HISTORY_EXCHANGES,
       totalChars: bucket?.totalChars ?? 0,
       maxSessionChars: MAX_SIDE_HISTORY_SESSION_CHARS,
-      generation: this.generationOf(sessionId),
+      ...(generation === undefined ? {} : { generation }),
       exchanges: bucket?.exchanges.map(item => ({ ...item })) ?? [],
     }
   }
@@ -166,6 +169,7 @@ export class SideHistory {
       const oldest = this.clearGenerations.keys().next().value
       if (oldest === undefined) break
       this.clearGenerations.delete(oldest)
+      this.generationEvicted = true
     }
     return cleared
   }
@@ -173,6 +177,7 @@ export class SideHistory {
   dispose(): void {
     this.bySession.clear()
     this.clearGenerations.clear()
+    this.generationEvicted = false
   }
 
   private touch(sessionId: string, bucket: SessionHistoryBucket): void {
@@ -180,12 +185,11 @@ export class SideHistory {
     this.bySession.set(sessionId, bucket)
   }
 
-  private generationOf(sessionId: string): number {
+  private generationOf(sessionId: string): number | undefined {
     const generation = this.clearGenerations.get(sessionId)
-    if (generation === undefined) return 0
-    this.clearGenerations.delete(sessionId)
-    this.clearGenerations.set(sessionId, generation)
-    return generation
+    if (generation !== undefined) return generation
+    // 发生过 LRU 淘汰后，缺失条目可能是被淘汰的已清空会话，返回 undefined 避免误退回合法代次 0。
+    return this.generationEvicted ? undefined : 0
   }
 
   private pruneExpired(): void {

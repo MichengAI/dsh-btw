@@ -10,6 +10,7 @@ export declare class SideHistory {
     private readonly bySession;
     private readonly clearGenerations;
     private generationSeq;
+    private generationEvicted;
     get sessionCount(): number;
     list(sessionId: string): readonly SideExchange[];
     status(sessionId: string): SideHistoryStatus;

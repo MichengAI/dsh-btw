@@ -497,7 +497,7 @@ describe('BubbleDock 短期记忆展示与确认清空交互', () => {
     })
     await act(async () => { await tick() })
 
-    expect(queryHistory).toHaveBeenCalledWith('sess-reload')
+    expect(queryHistory).toHaveBeenCalledWith('sess-reload', false, expect.any(AbortSignal))
     const bar = container.querySelector('.btw-memory-bar')
     expect(bar).not.toBeNull()
     expect(bar?.textContent).toContain('3')

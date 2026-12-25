@@ -16,7 +16,7 @@ export interface Bubble {
 export interface SideTransport {
     run(session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult>;
     close(session: string, id: string): Promise<SideResult>;
-    history?(session: string, periodic?: boolean): Promise<SideHistoryStatus | SideHistorySnapshot>;
+    history?(session: string, periodic?: boolean, signal?: AbortSignal): Promise<SideHistoryStatus | SideHistorySnapshot>;
     clearHistory?(session: string): Promise<SideHistoryStatus>;
     confirmReply?(session: string, id: string, token: string): Promise<SideResult>;
     cancelReply?(session: string, id: string, token: string): Promise<SideResult>;
@@ -38,6 +38,8 @@ export declare class BubbleStore {
     private readonly admitting;
     private readonly memoryBySession;
     private readonly backedGenerations;
+    private readonly lastSeenGeneration;
+    private readonly suppressedEvictions;
     private readonly detachedBubbles;
     private readonly refreshVersions;
     private readonly clearEpochs;
@@ -49,7 +51,7 @@ export declare class BubbleStore {
     getMemoryStatus: (sessionId: string) => SideHistoryStatus;
     subscribe: (listener: () => void) => (() => void);
     private clearEpochOf;
-    refreshHistory(sessionId: string, periodic?: boolean): Promise<SideHistoryStatus>;
+    refreshHistory(sessionId: string, periodic?: boolean, signal?: AbortSignal): Promise<SideHistoryStatus>;
     clearHistory(sessionId: string): Promise<SideHistoryStatus>;
     confirmReply(id: string): Promise<void>;
     cancelReply(id: string): Promise<void>;
@@ -66,7 +68,13 @@ export declare class BubbleStore {
      * - 回答中/关闭中/出错及已脱离历史的气泡留在本地，直到各自流程收敛或被用户关闭。
      */
     private hydrate;
+    private suppressEviction;
+    private clearSuppressedEviction;
+    private isEvictable;
+    private isEvictableBacked;
+    private isEvictableLocal;
     private dropIfCloseCannotFinish;
+    private forgetBubble;
     private remove;
     private update;
     private publish;

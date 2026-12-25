@@ -93,20 +93,26 @@ export function BubbleDock({ store, sessionId, t }: { store: BubbleStore; sessio
   const [manual, setManual] = useState<{ id: string | null; knownIds: readonly string[] } | undefined>()
 
   useEffect(() => {
+    const controller = new AbortController()
     setConfirmOpen(false)
     setClearing(false)
     setClearError('')
     setManual(undefined)
-    void store.refreshHistory(sessionId)
+    void store.refreshHistory(sessionId, false, controller.signal)
     const poll = () => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') void store.refreshHistory(sessionId, true)
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void store.refreshHistory(sessionId, true, controller.signal)
+      }
     }
-    const onVisibility = () => { if (document.visibilityState === 'visible') void store.refreshHistory(sessionId, true) }
-    const onFocus = () => { void store.refreshHistory(sessionId, true) }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void store.refreshHistory(sessionId, true, controller.signal)
+    }
+    const onFocus = () => { void store.refreshHistory(sessionId, true, controller.signal) }
     const timer = typeof setInterval === 'function' ? setInterval(poll, HISTORY_POLL_MS) : undefined
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
     if (typeof window !== 'undefined') window.addEventListener('focus', onFocus)
     return () => {
+      controller.abort()
       if (timer !== undefined) clearInterval(timer)
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus)

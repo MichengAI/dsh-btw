@@ -339,8 +339,9 @@ it('HTTP 路由返回 404 时标记路由不可用，后续轮询不再发起 fe
     const item = store.getSnapshot().find(b => b.id === id)
     expect(item?.phase).toBe('done')
     expect(item?.answer).toBe('404后正常取回答案')
-    // 第一次探测到 404 后，后续轮询周期不再发起 fetch 请求
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // 第一次探测到 /job 404 后，后续任务轮询不再发起 /job fetch 请求（/history 与其解耦独立探测）
+    const jobCalls = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/michengai-btw/job'))
+    expect(jobCalls).toHaveLength(1)
   } finally {
     await h.ctx.fiber.dispose()
   }
@@ -478,6 +479,175 @@ it('conversation.chat.commandview 槽覆盖所有内部命令且返回 null，�
     for (const key of ['btw-clear', 'btw-close', 'btw-history', 'btw-query', 'btw-reply-cancel', 'btw-reply-confirm', 'btw-run']) {
       expect(h.commandViews.get(key)!()).toBeNull()
     }
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/job 返回 404 不影响后续 /history 请求', async () => {
+  vi.useFakeTimers()
+  const h = await setup()
+  try {
+    h.execute.mockImplementation(async (_session: string, line: string) => {
+      if (line.startsWith('/btw-run ')) throw new Error('network dropped')
+      return { ok: true, value: { result: { kind: 'success', text: JSON.stringify({ state: 'done', result: { kind: 'success', text: '恢复结果' } }) } } }
+    })
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith('/api/michengai-btw/job')) return { ok: false, status: 404 }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 1,
+          maxExchanges: 20,
+          generation: 2,
+          exchanges: [{ id: 'after-job-404', question: 'Q', answer: 'A' }],
+        }),
+      }
+    })
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.ask('main', '触发 job 探测')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/michengai-btw/job'))).toBe(true)
+
+    await store.refreshHistory('main')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/michengai-btw/history'))).toBe(true)
+    expect(store.getSnapshot().some(item => item.id === 'after-job-404')).toBe(true)
+  } finally {
+    vi.useRealTimers()
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/history 返回 401/403 后不永久锁死，恢复 200 后可继续同步', async () => {
+  const h = await setup()
+  try {
+    h.execute.mockResolvedValue({ ok: true, value: { result: { kind: 'success', text: JSON.stringify({ count: 1, maxExchanges: 20, generation: 0 }) } } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({ ok: false, status: 403 })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 1,
+          maxExchanges: 20,
+          generation: 0,
+          exchanges: [{ id: 'recovered-after-auth', question: '授权恢复', answer: '已恢复' }],
+        }),
+      })
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main')
+    expect(h.execute).toHaveBeenCalledTimes(1)
+    expect(h.execute.mock.calls[0]?.[1]).toBe('/btw-history')
+
+    await store.refreshHistory('main', true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(h.execute).toHaveBeenCalledTimes(1)
+
+    await store.refreshHistory('main', true)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(store.getSnapshot()).toMatchObject([{ id: 'recovered-after-auth', answer: '已恢复', phase: 'done' }])
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/history 返回 500 或非 JSON 200 时首载回退 /btw-history 且周期轮询静默', async () => {
+  const h = await setup()
+  try {
+    h.execute.mockResolvedValue({ ok: true, value: { result: { kind: 'success', text: JSON.stringify({ count: 3, maxExchanges: 20, generation: 1 }) } } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <') } })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <') } })
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main')
+    expect(h.execute).toHaveBeenCalledTimes(1)
+    expect(store.getMemoryStatus('main')).toMatchObject({ count: 3, generation: 1 })
+
+    await store.refreshHistory('main', true)
+    expect(h.execute).toHaveBeenCalledTimes(1)
+
+    await store.refreshHistory('main')
+    expect(h.execute).toHaveBeenCalledTimes(2)
+
+    await store.refreshHistory('main', true)
+    expect(h.execute).toHaveBeenCalledTimes(2)
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/history 在 AbortSignal 已中止时不回退命令通道', async () => {
+  const h = await setup()
+  try {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      controller.abort()
+      expect(init?.signal).toBe(controller.signal)
+      throw new DOMException('Aborted', 'AbortError')
+    })
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main', false, controller.signal)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(h.execute).not.toHaveBeenCalled()
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/history 在 resp.json() 读取期间 abort 不回退命令通道', async () => {
+  const h = await setup()
+  try {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBe(controller.signal)
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          controller.abort()
+          throw new DOMException('Aborted while reading body', 'AbortError')
+        },
+      }
+    })
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main', false, controller.signal)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(h.execute).not.toHaveBeenCalled()
+  } finally {
+    await h.ctx.fiber.dispose()
+  }
+})
+
+it('/history 返回 200 合法 JSON 但缺 exchanges 时首载回退 /btw-history，周期轮询静默', async () => {
+  const h = await setup()
+  try {
+    h.execute.mockResolvedValue({ ok: true, value: { result: { kind: 'success', text: JSON.stringify({ count: 2, maxExchanges: 20, generation: 1 }) } } })
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    ;(window as any).fetch = fetchMock
+    const store = h.store()
+
+    await store.refreshHistory('main')
+    expect(h.execute).toHaveBeenCalledTimes(1)
+    expect(h.execute.mock.calls[0]?.[1]).toBe('/btw-history')
+    expect(store.getMemoryStatus('main')).toMatchObject({ count: 2, generation: 1 })
+
+    await store.refreshHistory('main', true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(h.execute).toHaveBeenCalledTimes(1)
   } finally {
     await h.ctx.fiber.dispose()
   }

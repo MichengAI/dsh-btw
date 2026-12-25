@@ -702,7 +702,7 @@ export function apply(ctx: Context, config?: unknown): void {
         fetch: async (request: Request) => {
           const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
           const session = new URL(request.url).searchParams.get('session')
-          if (!session || session.length > 200) return new Response(JSON.stringify({ error: 'missing session' }), { status: 400, headers })
+          if (!session || session.length > 200) return new Response(JSON.stringify({ error: 'invalid session' }), { status: 400, headers })
           return new Response(JSON.stringify(jobs.historySnapshot(session)), { status: 200, headers })
         },
       }))

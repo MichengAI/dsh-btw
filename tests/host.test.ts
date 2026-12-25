@@ -616,16 +616,27 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
       result: { kind: 'success', text: '路由查询回答' },
     })
 
-    // 非日志历史快照路由返回可恢复问答与清空代次；缺少会话时拒绝。
+    // 非日志历史快照路由返回可恢复问答与清空代次；缺少会话或超长会话时拒绝。
     const historyRoute = registeredRoutes.get(HISTORY_ROUTE_PATH)!
     expect(await (await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}`))).status).toBe(400)
+    const tooLongRes = await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}?session=${'s'.repeat(201)}`))
+    expect(tooLongRes.status).toBe(400)
+    expect(await tooLongRes.json()).toEqual({ error: 'invalid session' })
     const historyRes = await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}?session=main`))
     expect(historyRes.headers.get('cache-control')).toBe('no-store')
-    expect(await historyRes.json()).toMatchObject({
+    const historyBody = await historyRes.json()
+    expect(historyBody).toMatchObject({
       count: 1,
       generation: 0,
       exchanges: [{ id: 'route-test-1', question: '查验', answer: '路由查询回答' }],
     })
+    expect('pendingReply' in historyBody).toBe(false)
+    expect('token' in historyBody).toBe(false)
+    for (const exchange of historyBody.exchanges) {
+      expect(Object.keys(exchange).every(key => ['id', 'question', 'answer', 'hadQuote'].includes(key))).toBe(true)
+      expect('pendingReply' in exchange).toBe(false)
+      expect('token' in exchange).toBe(false)
+    }
     await commands.get(CLEAR_HISTORY_COMMAND)!.handler({ agent: { session: { header: { id: 'main' } } }, rawInput: '' } as never)
     expect(await (await historyRoute.fetch(new Request(`http://127.0.0.1${HISTORY_ROUTE_PATH}?session=main`))).json()).toMatchObject({
       count: 0,

@@ -300,28 +300,33 @@ export function apply(ctx: Context): void {
   }
 
   /** 非日志 GET 路由提供可恢复历史；轮询不走命令通道，首次加载在路由不可用时回退为只读计数。 */
-  const fetchHistory = async (session: string, periodic = false): Promise<SideHistoryStatus | SideHistorySnapshot> => {
-    if (!jobRoutesUnavailable && !historyRouteUnavailable && typeof window !== 'undefined' && typeof window.fetch === 'function') {
+  const fetchHistory = async (session: string, periodic = false, signal?: AbortSignal): Promise<SideHistoryStatus | SideHistorySnapshot> => {
+    if (!historyRouteUnavailable && typeof window !== 'undefined' && typeof window.fetch === 'function') {
       try {
-        const resp = await window.fetch(`${HISTORY_ROUTE_PATH}?session=${encodeURIComponent(session)}`, { cache: 'no-store' })
+        const resp = await window.fetch(
+          `${HISTORY_ROUTE_PATH}?session=${encodeURIComponent(session)}`,
+          signal ? { cache: 'no-store', signal } : { cache: 'no-store' },
+        )
         if (resp.ok) {
           const snapshot = parseHistorySnapshot(await resp.json())
           if (snapshot) return snapshot
-        } else if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
+        } else if (resp.status === 404) {
+          // 仅 404 视为宿主未提供历史路由而永久禁用；401/403 等鉴权或临时错误允许后续轮询继续重试与恢复。
           historyRouteUnavailable = true
         }
       } catch {
-        // 传输故障时仅在首次加载回退命令通道；周期轮询静默等待下一次重试。
+        // 传输故障或非 JSON 响应时仅在首次加载回退命令通道；周期轮询静默等待下一次重试。
       }
     }
+    if (signal?.aborted) throw new Error(t('error.cancelled'))
     if (periodic) throw new Error(t('error.network'))
-    return parseHistoryStatus(await execute(session, `/${HISTORY_COMMAND}`))
+    return parseHistoryStatus(await execute(session, `/${HISTORY_COMMAND}`, signal))
   }
 
   const store = new BubbleStore({
     run: (session, id, question, signal, reference) => runWithRecovery(session, id, question, signal, reference),
     close: (session, id) => execute(session, `/${CLOSE_COMMAND} ${id}`),
-    history: (session, periodic) => fetchHistory(session, periodic),
+    history: (session, periodic, signal) => fetchHistory(session, periodic, signal),
     clearHistory: async session => parseHistoryStatus(await execute(session, `/${CLEAR_HISTORY_COMMAND}`)),
     confirmReply: (session, id, token) => execute(session, `/${REPLY_CONFIRM_COMMAND} ${JSON.stringify({ id, token })}`),
     cancelReply: (session, id, token) => execute(session, `/${REPLY_CANCEL_COMMAND} ${JSON.stringify({ id, token })}`),

@@ -29,13 +29,51 @@ export interface Bubble {
 export interface SideTransport {
   run(session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult>
   close(session: string, id: string): Promise<SideResult>
-  history?(session: string, periodic?: boolean): Promise<SideHistoryStatus | SideHistorySnapshot>
+  history?(session: string, periodic?: boolean, signal?: AbortSignal): Promise<SideHistoryStatus | SideHistorySnapshot>
   clearHistory?(session: string): Promise<SideHistoryStatus>
   confirmReply?(session: string, id: string, token: string): Promise<SideResult>
   cancelReply?(session: string, id: string, token: string): Promise<SideResult>
 }
 
 const EMPTY_MEMORY: SideHistoryStatus = { count: 0, maxExchanges: MAX_SIDE_HISTORY_EXCHANGES }
+
+function invalidatePendingReply(item: Bubble): Bubble {
+  if (item.pendingReply === undefined || item.replyState === 'sending') return item
+  return { ...item, pendingReply: undefined, replyState: item.replyState === 'sent' ? 'sent' : 'cancelled', replyError: undefined }
+}
+
+function sameBubble(a: Bubble, b: Bubble): boolean {
+  if (a === b) return true
+  return a.id === b.id
+    && a.sessionId === b.sessionId
+    && a.question === b.question
+    && a.reference === b.reference
+    && a.answer === b.answer
+    && a.phase === b.phase
+    && a.error === b.error
+    && a.closeFailed === b.closeFailed
+    && a.replyState === b.replyState
+    && a.replyError === b.replyError
+    && a.pendingReply === b.pendingReply
+}
+
+function sameSnapshot(a: readonly Bubble[], b: readonly Bubble[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (!sameBubble(a[i]!, b[i]!)) return false
+  }
+  return true
+}
+
+function sameMemoryStatus(a: SideHistoryStatus | undefined, b: SideHistoryStatus): boolean {
+  if (a === undefined) return false
+  if (a === b) return true
+  return a.count === b.count
+    && a.maxExchanges === b.maxExchanges
+    && a.totalChars === b.totalChars
+    && a.maxSessionChars === b.maxSessionChars
+    && a.generation === b.generation
+}
 
 /** 宿主在进入 handler 前明确拒绝启动；没有后台任务需要清理。 */
 export class SideRequestNotStartedError extends Error {}
@@ -52,6 +90,8 @@ export class BubbleStore {
   private readonly admitting = new Set<string>()
   private readonly memoryBySession = new Map<string, SideHistoryStatus>()
   private readonly backedGenerations = new Map<string, number>()
+  private readonly lastSeenGeneration = new Map<string, number>()
+  private readonly suppressedEvictions = new Map<string, Set<string>>()
   private readonly detachedBubbles = new Set<string>()
   private readonly refreshVersions = new Map<string, number>()
   private readonly clearEpochs = new Map<string, number>()
@@ -67,15 +107,20 @@ export class BubbleStore {
     return this.clearEpochs.get(sessionId) ?? 0
   }
 
-  async refreshHistory(sessionId: string, periodic = false): Promise<SideHistoryStatus> {
-    if (!this.transport.history || this.disposed) return this.getMemoryStatus(sessionId)
+  async refreshHistory(sessionId: string, periodic = false, signal?: AbortSignal): Promise<SideHistoryStatus> {
+    if (!this.transport.history || this.disposed || signal?.aborted) return this.getMemoryStatus(sessionId)
     const version = (this.refreshVersions.get(sessionId) ?? 0) + 1
     const startClearEpoch = this.clearEpochOf(sessionId)
     this.refreshVersions.set(sessionId, version)
     try {
-      const result = periodic ? await this.transport.history(sessionId, true) : await this.transport.history(sessionId)
+      const result = signal !== undefined
+        ? await this.transport.history(sessionId, periodic, signal)
+        : periodic
+          ? await this.transport.history(sessionId, true)
+          : await this.transport.history(sessionId)
       if (
         this.disposed
+        || signal?.aborted
         || (this.refreshVersions.get(sessionId) ?? 0) !== version
         || this.clearEpochOf(sessionId) !== startClearEpoch
       ) return this.getMemoryStatus(sessionId)
@@ -87,10 +132,12 @@ export class BubbleStore {
         ...(status.maxSessionChars === undefined ? {} : { maxSessionChars: status.maxSessionChars }),
         ...(status.generation === undefined ? {} : { generation: status.generation }),
       }
-      this.memoryBySession.set(sessionId, statusOnly)
-      if (Array.isArray(exchanges)) this.hydrate(sessionId, exchanges, status.generation ?? 0)
-      else this.notify()
-      return statusOnly
+      const prevStatus = this.memoryBySession.get(sessionId)
+      const statusChanged = !sameMemoryStatus(prevStatus, statusOnly)
+      if (statusChanged) this.memoryBySession.set(sessionId, statusOnly)
+      if (Array.isArray(exchanges)) this.hydrate(sessionId, exchanges, status.generation, statusChanged)
+      else if (statusChanged) this.notify()
+      return statusChanged ? statusOnly : prevStatus!
     } catch {
       return this.getMemoryStatus(sessionId)
     }
@@ -106,16 +153,20 @@ export class BubbleStore {
       this.clearEpochs.set(sessionId, nextEpoch)
       // 推进 refresh 版本使并发在途的旧刷新失效，清空结果不会被旧计数覆盖。
       this.refreshVersions.set(sessionId, (this.refreshVersions.get(sessionId) ?? 0) + 1)
+      this.suppressedEvictions.delete(sessionId)
+      if (status.generation !== undefined) {
+        const prevGeneration = this.lastSeenGeneration.get(sessionId)
+        if (prevGeneration === undefined || status.generation >= prevGeneration) {
+          this.lastSeenGeneration.set(sessionId, status.generation)
+        }
+      }
       // 清空只释放模型记忆，已打开的气泡转为本地保留直至用户关闭或页面刷新。
       this.detachSessionBubbles(sessionId)
       this.memoryBySession.set(sessionId, status)
       // 清空当前会话记忆会同步作废服务端待确认回传，立即移除清空前气泡上已失效的确认卡；跳过已在途发送中的 confirmReply 避免状态跳变。
       this.publish(this.snapshot.map(item => (
-        item.sessionId === sessionId
-          && (this.bubbleClearEpoch.get(item.id) ?? 0) < nextEpoch
-          && item.pendingReply !== undefined
-          && item.replyState !== 'sending'
-          ? { ...item, pendingReply: undefined, replyState: item.replyState === 'sent' ? 'sent' : 'cancelled', replyError: undefined }
+        item.sessionId === sessionId && (this.bubbleClearEpoch.get(item.id) ?? 0) < nextEpoch
+          ? invalidatePendingReply(item)
           : item
       )))
     }
@@ -174,19 +225,53 @@ export class BubbleStore {
     if (this.admitting.has(sessionId)) throw new Error(this.t('error.bubbleCapacity'))
     if (this.active.size >= 8) throw new Error(this.t('error.capacity'))
     const sessionBubbles = this.snapshot.filter(item => item.sessionId === sessionId)
-    if (sessionBubbles.length >= MAX_BUBBLES_PER_SESSION) {
-      const oldest = sessionBubbles.find(item => !this.active.has(item.id) && !this.closing.has(item.id) && !item.closeFailed)
-      if (!oldest) throw new Error(this.t('error.bubbleCapacity'))
-      this.admitting.add(sessionId)
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        // 先确认关闭再接收；传输挂起时有界返回，后续关闭仍由原 Promise 接管。
-        await Promise.race([this.close(oldest.id), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(this.t('error.bubbleCapacity'))), 5_000)
-        })])
-      } finally {
-        clearTimeout(timer)
-        this.admitting.delete(sessionId)
+    const need = Math.max(0, sessionBubbles.length - (MAX_BUBBLES_PER_SESSION - 1))
+    if (need > 0) {
+      // 先判定可淘汰总数是否足够，不足时不触发任何本地移除或闪烁，直接拒绝。
+      const evictableBacked = sessionBubbles.filter(item => this.isEvictableBacked(item))
+      const evictableLocal = sessionBubbles.filter(item => this.isEvictableLocal(item))
+      if (evictableBacked.length + evictableLocal.length < need) {
+        throw new Error(this.t('error.bubbleCapacity'))
+      }
+      const remaining = Math.max(0, need - evictableBacked.length)
+      const localToEvict = remaining > 0 ? evictableLocal.slice(0, remaining) : []
+      if (localToEvict.length > 0) {
+        this.admitting.add(sessionId)
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          // 先确认非托管旧气泡关闭完成再移除已托管气泡，避免关闭失败时产生本地闪删。
+          const closeAll = Promise.all(localToEvict.map(candidate => this.close(candidate.id)))
+          await Promise.race([closeAll, new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(this.t('error.bubbleCapacity'))), 5_000)
+          })])
+        } finally {
+          clearTimeout(timer)
+          this.admitting.delete(sessionId)
+        }
+      }
+      if (this.disposed) throw new Error(this.t('error.stopped'))
+      // close() 失败时只标记 closeFailed 并 resolve，须显式确认已全部移除，否则直接拒绝且不动已托管气泡。
+      if (localToEvict.length > 0 && localToEvict.some(candidate => this.snapshot.some(item => item.id === candidate.id))) {
+        throw new Error(this.t('error.bubbleCapacity'))
+      }
+      const currentSessionBubbles = this.snapshot.filter(item => item.sessionId === sessionId)
+      const currentNeed = Math.max(0, currentSessionBubbles.length - (MAX_BUBBLES_PER_SESSION - 1))
+      if (currentNeed > 0) {
+        // 异步等待后基于最新快照重选可淘汰已托管气泡，确保足额再批量移除，防止先删后抛错。
+        const liveBacked = currentSessionBubbles.filter(item => this.isEvictableBacked(item))
+        if (liveBacked.length < currentNeed) {
+          throw new Error(this.t('error.bubbleCapacity'))
+        }
+        const evictedIds = new Set<string>()
+        for (const candidate of liveBacked.slice(0, currentNeed)) {
+          // 本地视觉淘汰不提前删除服务端短期记忆，登记抑制标记防止后续轮询把该气泡回填。
+          this.suppressEviction(sessionId, candidate.id)
+          this.forgetBubble(candidate.id)
+          evictedIds.add(candidate.id)
+        }
+        if (evictedIds.size > 0) {
+          this.publish(this.snapshot.filter(item => !evictedIds.has(item.id)))
+        }
       }
     }
     if (this.disposed) throw new Error(this.t('error.stopped'))
@@ -255,6 +340,7 @@ export class BubbleStore {
     this.active.get(id)?.abort()
     const operation = Promise.resolve().then(() => this.transport.close(item.sessionId, id)).then(result => {
       if (result.kind === 'error') throw new Error(result.text)
+      this.clearSuppressedEviction(item.sessionId, id)
       this.remove(id)
       void this.refreshHistory(item.sessionId)
     }).catch(error => {
@@ -289,8 +375,21 @@ export class BubbleStore {
    * - 服务端已删除或淘汰的问答移除对应气泡，实现跨标签页同步遗忘；
    * - 回答中/关闭中/出错及已脱离历史的气泡留在本地，直到各自流程收敛或被用户关闭。
    */
-  private hydrate(sessionId: string, exchanges: readonly SideExchange[], generation: number): void {
+  private hydrate(sessionId: string, exchanges: readonly SideExchange[], generation: number | undefined, statusChanged: boolean): void {
     const serverById = new Map(exchanges.map(exchange => [exchange.id, exchange]))
+    const suppressed = this.suppressedEvictions.get(sessionId)
+    if (suppressed) {
+      for (const id of [...suppressed]) {
+        if (!serverById.has(id)) suppressed.delete(id)
+      }
+      if (suppressed.size === 0) this.suppressedEvictions.delete(sessionId)
+    }
+    const prevGeneration = this.lastSeenGeneration.get(sessionId)
+    const generationReliable = generation !== undefined && (prevGeneration === undefined || generation >= prevGeneration)
+    const generationAdvanced = generationReliable && prevGeneration !== undefined && generation > prevGeneration
+    if (generationReliable) {
+      this.lastSeenGeneration.set(sessionId, generation)
+    }
     const current = this.snapshot.filter(item => item.sessionId === sessionId)
     const nextSession: Bubble[] = []
     const seen = new Set<string>()
@@ -299,51 +398,89 @@ export class BubbleStore {
       if (exchange) {
         seen.add(item.id)
         this.detachedBubbles.delete(item.id)
-        this.backedGenerations.set(item.id, generation)
+        if (generationReliable) this.backedGenerations.set(item.id, generation)
         nextSession.push(item.phase === 'error' && !item.closeFailed
           ? { id: exchange.id, sessionId, question: exchange.question, answer: exchange.answer, phase: 'done' }
           : item)
         continue
       }
+      // 代次未知（服务端发生过 LRU 淘汰）或倒退（服务端重启/回退）时，跳过清空/删除推断，避免误删或误标 detached。
+      if (!generationReliable) {
+        nextSession.push(item)
+        continue
+      }
       const backed = this.backedGenerations.get(item.id)
-      // 只有已在本代次历史中出现、随后消失的气泡才视为被远端删除；从未入史或属于旧代次的气泡按清空语义本地保留。
-      const retainedFromClear = backed !== undefined && backed !== generation
+      // 已入史旧代次气泡，或代次严格推进时的非在途未入史气泡，均按远端清空语义保留并失效待确认回传。
+      const retainedFromClear = (backed !== undefined && backed !== generation)
+        || (generationAdvanced && item.phase !== 'answering' && item.phase !== 'closing')
       if (retainedFromClear) this.detachedBubbles.add(item.id)
       if (this.detachedBubbles.has(item.id) || retainedFromClear || backed === undefined
-        || item.phase === 'answering' || item.phase === 'closing' || item.phase === 'error' || item.closeFailed) {
-        nextSession.push(item)
+        || item.phase === 'answering' || item.phase === 'closing' || item.phase === 'error' || item.closeFailed
+        || item.replyState === 'sending') {
+        nextSession.push(retainedFromClear ? invalidatePendingReply(item) : item)
       } else {
-        this.backedGenerations.delete(item.id)
-        this.detachedBubbles.delete(item.id)
-        this.bubbleClearEpoch.delete(item.id)
+        this.forgetBubble(item.id)
       }
     }
+    const activeSuppressed = this.suppressedEvictions.get(sessionId)
     for (const exchange of exchanges) {
-      if (seen.has(exchange.id)) continue
+      if (seen.has(exchange.id) || activeSuppressed?.has(exchange.id)) continue
       seen.add(exchange.id)
       this.detachedBubbles.delete(exchange.id)
-      this.backedGenerations.set(exchange.id, generation)
+      if (generationReliable) this.backedGenerations.set(exchange.id, generation)
       nextSession.push({ id: exchange.id, sessionId, question: exchange.question, answer: exchange.answer, phase: 'done' })
     }
     const next = [...this.snapshot.filter(item => item.sessionId !== sessionId), ...nextSession]
-    if (JSON.stringify(next) === JSON.stringify(this.snapshot)) {
-      this.notify()
+    if (sameSnapshot(next, this.snapshot)) {
+      if (statusChanged) this.notify()
       return
     }
     this.publish(next)
+  }
+  private suppressEviction(sessionId: string, id: string): void {
+    let ids = this.suppressedEvictions.get(sessionId)
+    if (!ids) {
+      ids = new Set<string>()
+      this.suppressedEvictions.set(sessionId, ids)
+    }
+    ids.add(id)
+  }
+  private clearSuppressedEviction(sessionId: string, id: string): void {
+    const ids = this.suppressedEvictions.get(sessionId)
+    if (!ids) return
+    ids.delete(id)
+    if (ids.size === 0) this.suppressedEvictions.delete(sessionId)
+  }
+  private isEvictable(item: Bubble): boolean {
+    return !this.detachedBubbles.has(item.id)
+      && item.phase === 'done'
+      && item.pendingReply === undefined
+      && item.replyState !== 'sending'
+      && !this.active.has(item.id)
+      && !this.closing.has(item.id)
+      && !item.closeFailed
+  }
+  private isEvictableBacked(item: Bubble): boolean {
+    return this.backedGenerations.has(item.id) && this.isEvictable(item)
+  }
+  private isEvictableLocal(item: Bubble): boolean {
+    return !this.backedGenerations.has(item.id) && this.isEvictable(item)
   }
   private dropIfCloseCannotFinish(id: string): void {
     if (!this.closeFenced.has(id)) return
     const end = this.runEnd.get(id)
     if (end === 'not-started' || end === 'aborted') this.remove(id)
   }
-  private remove(id: string): void {
+  private forgetBubble(id: string): void {
     this.notStarted.delete(id)
     this.runEnd.delete(id)
     this.closeFenced.delete(id)
     this.bubbleClearEpoch.delete(id)
     this.detachedBubbles.delete(id)
     this.backedGenerations.delete(id)
+  }
+  private remove(id: string): void {
+    this.forgetBubble(id)
     this.publish(this.snapshot.filter(item => item.id !== id))
   }
   private update(id: string, patch: Partial<Bubble>): void { this.publish(this.snapshot.map(item => item.id === id ? { ...item, ...patch } : item)) }

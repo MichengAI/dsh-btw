@@ -198,6 +198,32 @@ describe('SideHistory 短期旁问记忆', () => {
     expect(history.sessionCount).toBe(0)
   })
 
+  it('清空 256 个其他会话引发 LRU 淘汰后代次返回 undefined 且只读 snapshot 不保活旧代次', () => {
+    const history = new SideHistory()
+    history.append('victim', { id: 'v-1', question: 'q', answer: 'a' })
+    expect(history.clear('victim')).toBe(1)
+    const victimGen = history.snapshot('victim').generation
+    expect(victimGen).toBeGreaterThan(0)
+
+    // 先清空半数其他会话，期间持续只读轮询 victim，不得刷新 victim 的 LRU 顺序。
+    for (let i = 0; i < Math.floor(MAX_SIDE_HISTORY_SESSIONS / 2); i++) {
+      history.clear(`other-${i}`)
+    }
+    expect(history.snapshot('victim').generation).toBe(victimGen)
+    expect(history.status('victim').generation).toBe(victimGen)
+
+    for (let i = Math.floor(MAX_SIDE_HISTORY_SESSIONS / 2); i < MAX_SIDE_HISTORY_SESSIONS; i++) {
+      history.clear(`other-${i}`)
+    }
+    expect(history.snapshot('victim').generation).toBeUndefined()
+    expect('generation' in history.snapshot('victim')).toBe(false)
+    expect(history.status('victim').generation).toBeUndefined()
+
+    // 再次清空后恢复单调递增的可靠代次。
+    history.clear('victim')
+    expect(history.snapshot('victim').generation).toBeGreaterThan(victimGen!)
+  })
+
   it('formatSideHistory 安全转义 XML 闭合标记与伪造角色，并受总字符预算控制', () => {
     expect(formatSideHistory([])).toBe('')
 
