@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1] - 2026-12-26
+
+- **Supports DeepSeek Harness `0.4.0-alpha.2`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings now run on DeepSeek Harness `0.4.0-alpha.2`, while keeping full backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`).
+- **Fixes in-flight side questions picking up queued main-conversation messages**: Asking a side question while the main conversation is still running with follow-up messages queued no longer carries those pending main-conversation messages into the side question's execution, leaving the main queue untouched.
+- **Updated compatibility matrix and documentation**: Added `0.4.0-alpha.2` to the verified compatibility matrix and updated all localized README compatibility notes to match.
+
 ## [1.6.0] - 2026-12-25
 
 - **Automatic restore of completed side-question bubbles after refresh**: Refreshing or reopening the same main conversation now restores recent completed, unexpired side-question bubbles from short-term memory instead of showing only the memory count. Restored text follows short-term memory length limits (long entries may be shortened) and does not keep the original quoted selection; bubbles are no longer restored after a DSH restart or once memory expires or is evicted (#33).

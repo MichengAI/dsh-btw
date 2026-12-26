@@ -479,8 +479,24 @@ async function launchManagedChild(
     releaseGuard?.()
   }
 
+  // 0.4.0-alpha.1 起 agents.create() 拒绝非空 seed/inheritedEventCount/parentSource/meta.isSeeded，
+  // 需改走 parent.session.readonlyView().fork() + agents.createFromData()；
+  // 0.3.x 仍保持原 agents.create() 直建路径以维持老代兼容与既有测试契约。
+  const parentView = typeof (parent.session as { readonlyView?: () => { fork?: unknown } }).readonlyView === 'function'
+    ? (parent.session as { readonlyView: () => { fork?: (id: SessionId, options: unknown) => Promise<unknown> } }).readonlyView()
+    : undefined
+  const useForkData = appendDelegatedPolicyOverrides.length >= 3
+    && typeof agents.createFromData === 'function'
+    && typeof parentView?.fork === 'function'
+
   const setup = async (childCtx: Context, child: Agent) => {
     await applyChildComposition(childCtx, parent, {})
+    // fork 出的子会话可能继承父会话已记录的排队输入（inbox 事件）；
+    // 与官方 SubagentRuntime 一致在 setup 期清空子代理 inbox（0.3.x 与 0.4.x 均受影响），
+    // 防止父级待处理输入混入一次性旁问。
+    if (typeof child.inbox?.clear === 'function') {
+      child.inbox.clear()
+    }
     if (typeof snapshotSubagentDescriptor === 'function') {
       try {
         ;(child.session.append as (type: string, data: unknown) => unknown)('subagent/descriptor', snapshotSubagentDescriptor({
@@ -561,16 +577,6 @@ async function launchManagedChild(
     }
     localController.signal.throwIfAborted()
   }
-
-  // 0.4.0-alpha.1 起 agents.create() 拒绝非空 seed/inheritedEventCount/parentSource/meta.isSeeded，
-  // 需改走 parent.session.readonlyView().fork() + agents.createFromData()；
-  // 0.3.x 仍保持原 agents.create() 直建路径以维持老代兼容与既有测试契约。
-  const parentView = typeof (parent.session as { readonlyView?: () => { fork?: unknown } }).readonlyView === 'function'
-    ? (parent.session as { readonlyView: () => { fork?: (id: SessionId, options: unknown) => Promise<unknown> } }).readonlyView()
-    : undefined
-  const useForkData = appendDelegatedPolicyOverrides.length >= 3
-    && typeof agents.createFromData === 'function'
-    && typeof parentView?.fork === 'function'
 
   let handle: AgentHandle
   try {

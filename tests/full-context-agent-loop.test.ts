@@ -17,7 +17,7 @@ import * as sourcePlugin from '../src/index'
 import { CLEAR_HISTORY_COMMAND, CLOSE_COMMAND, HISTORY_COMMAND, PENDING_REPLY_ROUTE_PATH, QUERY_COMMAND, REPLY_CONFIRM_COMMAND, RUN_COMMAND } from '../src/shared'
 import { buildOpenTurnDigest, OPEN_TURN_DIGEST_HEADING } from '../src/server/inflight-seed'
 import { installFeedbackBridge } from '../src/server/feedback-bridge'
-import { setupHostSession, setupHostTools } from './host-tools-fixture'
+import { createTestAgent, setupHostSession, setupHostTools } from './host-tools-fixture'
 
 class MemoryWorkingDirectory extends Service {
   constructor(ctx: Context) { super(ctx, 'workingDirectory') }
@@ -292,7 +292,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
-      parent = await ctx.agentLoop.create(SessionId('combo-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('combo-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮问题' }] }))
       await parent.whenIdle()
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮长任务提问：读大文件再跑慢工具' }] }))
@@ -587,7 +587,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
-      parent = await ctx.agentLoop.create(SessionId('p24-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('p24-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       // 人工构造开放轮次
       parent.session.append('turn/start', { turn: 0 })
       parent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '进行中提问' }] }), { surfaceOp: 'append' } as never)
@@ -615,7 +615,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       expect(ctx.subagents.capacityOf(parent).running).toBe(0)
 
       // 4. 深度上限强制校验（父已处于 depth=1, maxDepth=1）
-      const deepParent = await ctx.agentLoop.create(SessionId('p24-deep-parent'), { provider: 'test', model: 'test', maxTokens: 64_000, subagentDepth: 1 }, { cwd: process.cwd() })
+      const deepParent = await createTestAgent(ctx, SessionId('p24-deep-parent'), { provider: 'test', model: 'test', maxTokens: 64_000, subagentDepth: 1 }, { cwd: process.cwd() })
       deepParent.session.append('turn/start', { turn: 0 })
       deepParent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '深层问题' }] }), { surfaceOp: 'append' } as never)
       const deepRes = await ctx.commands.execute(deepParent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'p24-job-depth', question: '超深度' })}`, [], new AbortController().signal)
@@ -645,6 +645,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       if (!hostOwnsSeed) return
 
       const seenCreateIds: string[] = []
+      const cancelledCreateIds: string[] = []
       const seenForkIds: string[] = []
       const origStartActivation = ctx.subagents.startActivation.bind(ctx.subagents)
       const origCreate = ctx.agents.create.bind(ctx.agents)
@@ -665,6 +666,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
         if (opts.sessionId !== 'p25-parent' && opts.meta?.origin === 'subagent' && opts.seed !== undefined) {
           seenCreateIds.push(opts.sessionId)
           if (mode === 'cancel-in-setup') {
+            cancelledCreateIds.push(opts.sessionId)
             ctrl.abort(new Error('cancelled during setup'))
             throw new Error('setup aborted')
           }
@@ -677,6 +679,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
           if (childId && childId !== 'p25-parent' && data?.header?.origin === 'subagent') {
             seenCreateIds.push(childId)
             if (mode === 'cancel-in-setup') {
+              cancelledCreateIds.push(childId)
               await data?.close?.()
               ctrl.abort(new Error('cancelled during setup'))
               throw new Error('setup aborted')
@@ -729,9 +732,12 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       })
       const fbRes = await ctx.commands.execute(parent.agent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'p25-fallback', question: '降级测试' })}`, [], new AbortController().signal)
       expect((fbRes?.result as any)?.kind).toBe('success')
+      expect(cancelledCreateIds.length).toBeGreaterThan(0)
       expect(seenForkIds.length).toBeGreaterThan(0)
+      // 0.4.0-alpha.2 起官方 fork 回退通路本身也会走 agents.createFromData，
+      // 因此必须断言回退 childId 不与取消尝试的 childId 重叠。
       for (const forkId of seenForkIds) {
-        expect(seenCreateIds).not.toContain(forkId)
+        expect(cancelledCreateIds).not.toContain(forkId)
       }
 
       await plugin.dispose()
@@ -929,7 +935,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       let plugin = ctx.plugin(sourcePlugin, { allowedTools: ['list_agents'] })
       await plugin.await()
 
-      parent = await ctx.agentLoop.create(SessionId('p21-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('p21-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       // 启动一个 continuable 子代理，验证 list_agents 能看到它且不泄露 one-shot 旁问
       let capturedPeerAgent: any
       const stopPeerWatch = ctx.on('agent/created', ({ agent }: any) => {
@@ -1103,7 +1109,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
         const plugin = ctx.plugin(sourcePlugin)
         await plugin.await()
 
-        const parent = await ctx.agentLoop.create(
+        const parent = await createTestAgent(ctx, 
           parentId,
           { provider: 'test', model: 'test', maxTokens: 64_000, ...(parentDepth > 0 ? { subagentDepth: parentDepth } : {}) },
           { cwd: process.cwd() },
@@ -1195,7 +1201,7 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
-      const parent = await ctx.agentLoop.create(parentId, { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      const parent = await createTestAgent(ctx, parentId, { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       parent.session.append('turn/start', { turn: 0 })
       parent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'open turn without send_message' }] }), { surfaceOp: 'append' } as never)
 
@@ -1203,6 +1209,70 @@ describe('0.3.x 完整上下文与旁问历史组合测试（#30 + #31）', () =
       expect((res?.result as any)?.kind).toBe('success')
       expect(capturedMessages).toContain('Returning messages to the parent session (send_message) is unavailable')
       expect(capturedMessages).not.toMatch(/提交到确认预览|stage one self-contained complete answer/i)
+
+      await plugin.dispose()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('0.3.x 与 0.4.x 开放轮次旁问不消费父会话已记录的排队输入（inbox 隔离）', async () => {
+    const ctx = new Context()
+    try {
+      new MemoryWorkingDirectory(ctx)
+      await setupHostSession(ctx as any)
+      for (const s of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) {
+        await ctx.plugin(s).await()
+      }
+      await setupHostTools(ctx as any)
+      await ctx.plugin(AgentLoop).await()
+      await ctx.plugin(SubagentRuntime).await()
+      await ctx.plugin(Fork, { providerName: 'fork' }).await()
+
+      const hostOwnsSeed = (ctx.subagents.getProvider('fork') as { continuable?: boolean } | undefined)?.continuable === true
+      if (!hostOwnsSeed) return
+
+      const parentId = SessionId('queued-parent-04x')
+      const childRequests: GenerateOptions[] = []
+      const childInboxSnapshots: number[] = []
+      let childStarted = false
+      const queuedText = 'QUEUED_PARENT_TASK_SHOULD_NOT_RUN_IN_BTW'
+
+      class Adapter extends LlmAdapter {
+        async resolveModel(provider: string, model: string) { return { provider, id: model, name: model } }
+        async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+          if (options.sessionId !== parentId) {
+            childStarted = true
+            childRequests.push(options)
+            const childAgent = ctx.agents.get(SessionId(String(options.sessionId)))
+            if (childAgent) {
+              childInboxSnapshots.push(childAgent.inbox.nextStep.length + childAgent.inbox.nextTurn.length)
+            }
+          }
+          yield { type: 'block-start', index: 0, blockType: 'text' }
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: 'side answer' } }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      }
+      ctx.llm.registerAdapter(['test'], new Adapter())
+      const plugin = ctx.plugin(sourcePlugin)
+      await plugin.await()
+
+      const parent = await createTestAgent(ctx, parentId, { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      // 人工构造开放轮次并向父级 inbox 塞入一条排队输入，模拟首轮运行中用户继续排队的场景。
+      parent.session.append('turn/start', { turn: 0 })
+      parent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'first turn active' }] }), { surfaceOp: 'append' } as never)
+      parent.inbox.append('next-turn', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: queuedText }] }))
+      expect(parent.inbox.nextTurn.length + parent.inbox.nextStep.length).toBeGreaterThan(0)
+
+      const res = await ctx.commands.execute(parent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'queued-btw-01', question: 'side question only' })}`, [], new AbortController().signal)
+      expect((res?.result as any)?.kind).toBe('success')
+      expect(childStarted).toBe(true)
+      expect(childRequests).toHaveLength(1)
+      expect(childInboxSnapshots).toEqual([0])
+      expect(childRequests.every(req => !JSON.stringify(req.messages).includes(queuedText))).toBe(true)
+      // 父会话自身的排队输入必须完好保留。
+      expect(parent.inbox.nextTurn.length + parent.inbox.nextStep.length).toBeGreaterThan(0)
 
       await plugin.dispose()
     } finally {

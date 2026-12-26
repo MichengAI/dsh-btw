@@ -13,7 +13,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
 import { RUN_COMMAND } from '../src/shared'
-import { setupHostSession, setupHostTools } from './host-tools-fixture'
+import { createTestAgent, setupHostSession, setupHostTools } from './host-tools-fixture'
 
 class MemoryWorkingDirectory extends Service {
   constructor(ctx: Context) { super(ctx, 'workingDirectory') }
@@ -79,7 +79,7 @@ it('旁问首个请求复用主会话最近一次请求的完整前缀（工具�
       }
     }
     ctx.llm.registerAdapter(['test'], new Adapter())
-    const parent = await ctx.agentLoop.create(SessionId('cache-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
+    const parent = await createTestAgent(ctx, SessionId('cache-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
     parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '读 a.ts 并解释' }] }))
     await parent.whenIdle()
     expect(requests).toHaveLength(2)

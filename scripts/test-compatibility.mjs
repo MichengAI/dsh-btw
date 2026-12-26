@@ -9,7 +9,7 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
 // 只保留里程碑宿主：支持下限基准、最后一个 0.2.2 rc、0.2.3 过渡代际，以及当前最新宿主。
 // 中间 alpha/rc 不再单独跑（口径与 package.json 的 engines.dsh / peer 范围一致）。
-const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.1', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1']
+const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.1', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1', '0.4.0-alpha.2']
 const versions = process.argv.slice(2)
 if (!versions.length) versions.push(...defaultTestedHosts)
 if (!process.env.npm_execpath) throw new Error('请通过 npm run test:compat 执行')
@@ -32,9 +32,9 @@ for (const version of versions) {
       .filter(([name]) => !name.startsWith('@deepseek-ai/dsh-') && name !== '@deepseek-ai/cordis')
       .map(([name, range]) => [name, lock.packages[`node_modules/${name}`]?.version ?? range]))
     // 内部辅助包由各版依赖图决定，不在这里钉死。
-    const internal = new Set(['error', 'api-session-controller', 'subagent-in-process-driver', 'subagent-spawn-in-process', 'session-persistence', 'session-data', 'session-data-persisted', 'session-store', 'util-time', 'ptc-runtime'].map(name => `@deepseek-ai/dsh-${name}`))
-    // 测试夹具在 0.2.3-alpha.4+ 会直接挂载拆分后的 session 包；对更早版本允许 404 跳过。
-    const optionalFixtureHostPackages = ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-data-persisted']
+    const internal = new Set(['error', 'api-session-controller', 'client-input-trigger', 'subagent-in-process-driver', 'subagent-spawn-in-process', 'session-persistence', 'session-data', 'session-data-persisted', 'session-store', 'util-time', 'ptc-runtime'].map(name => `@deepseek-ai/dsh-${name}`))
+    // 测试夹具在 0.2.3-alpha.4+ 会直接挂载拆分后的 session 包，0.4.0-alpha.2+ 提供独立 client-input-trigger 类型包；对更早版本允许 404 跳过。
+    const optionalFixtureHostPackages = ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-data-persisted', '@deepseek-ai/dsh-client-input-trigger']
     let pending = [...new Set([
       ...Object.keys(pkg.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !internal.has(name)),
       ...pkg.dsh.client.inject,

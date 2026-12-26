@@ -57,6 +57,7 @@ describe('DSH 宿主准入范围契约 (engines.dsh)', () => {
     expect(check('0.3.4')).toBe(true)
     expect(check('0.4.0-0')).toBe(true)
     expect(check('0.4.0-alpha.1')).toBe(true)
+    expect(check('0.4.0-alpha.2')).toBe(true)
     expect(check('0.4.0')).toBe(true)
 
     // 0.5.0 及以上的新代际必须被坚决拦截

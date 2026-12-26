@@ -30,7 +30,7 @@ import { BubbleDock } from '../src/client/BubbleView'
 import { BubbleStore } from '../src/client/bubbles'
 import { translate } from '../src/locales'
 import { join } from 'node:path'
-import { setupHostSession, setupHostTools } from './host-tools-fixture'
+import { createTestAgent, setupHostSession, setupHostTools } from './host-tools-fixture'
 
 class MemoryWorkingDirectory extends Service {
   constructor(ctx: Context) { super(ctx, 'workingDirectory') }
@@ -244,7 +244,7 @@ describe('真实工具执行链：send_message 预览后确认', () => {
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
-      parent = await ctx.agentLoop.create(SessionId('confirm-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('confirm-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '开始主对话' }] }))
       await parent.whenIdle()
 
@@ -525,7 +525,7 @@ describe('真实工具执行链：零凭据落盘与非日志鉴权预览通道'
 
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
-      parent = await ctx.agentLoop.create(SessionId('noleak-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('noleak-parent'), { provider: 'test', model: 'test', maxTokens: 64_000 }, { cwd: process.cwd() })
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '初始化' }] }))
       await parent.whenIdle()
 

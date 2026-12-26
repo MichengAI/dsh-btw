@@ -115,3 +115,26 @@ export async function setupHostSession(
   await ctx.plugin(SessionDataPlugin).await()
   await ctx.plugin(SessionStorePlugin).await()
 }
+
+/**
+ * 跨版本创建测试用 Agent，兼容 `0.4.0-alpha.2` 移除 `ctx.agentLoop.create()` 后的宿主：
+ * - `<0.4.0-alpha.2`：优先使用原有的 `ctx.agentLoop.create(sessionId, agentOptions, meta)`；
+ * - `>=0.4.0-alpha.2`：改用 `ctx.agents.create({ sessionId, agentOptions, meta })` 并返回 `handle.agent`。
+ */
+export async function createTestAgent(
+  ctx: { agentLoop?: unknown; agents?: unknown },
+  sessionId: unknown,
+  agentOptions: unknown,
+  meta: unknown,
+): Promise<any> {
+  const agentLoop = ctx.agentLoop as { create?: (sessionId: unknown, agentOptions: unknown, meta: unknown) => Promise<any> } | undefined
+  if (typeof agentLoop?.create === 'function') {
+    return agentLoop.create(sessionId, agentOptions, meta)
+  }
+  const agents = ctx.agents as { create?: (options: { sessionId: unknown; agentOptions: unknown; meta: unknown }) => Promise<{ agent: any; dispose?: () => Promise<void> }> } | undefined
+  if (typeof agents?.create === 'function') {
+    const handle = await agents.create({ sessionId, agentOptions, meta })
+    return handle.agent
+  }
+  throw new Error('createTestAgent: neither ctx.agentLoop.create nor ctx.agents.create is available')
+}

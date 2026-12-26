@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
 import { buildSideAskSeed, CONTEXT_INCLUSIVE_FORK_PROVIDER, OPEN_TURN_DIGEST_HEADING, buildOpenTurnDigest } from '../src/server/inflight-seed'
 import { RUN_COMMAND } from '../src/shared'
-import { setupHostSession, setupHostTools } from './host-tools-fixture'
+import { createTestAgent, setupHostSession, setupHostTools } from './host-tools-fixture'
 
 class MemoryWorkingDirectory extends Service {
   constructor(ctx: Context) { super(ctx, 'workingDirectory') }
@@ -132,7 +132,7 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       // registerProvider 以 UNSUPPORTED_CAPABILITY 拒绝，插件只能静默回退官方 `fork`。
       expect(ctx.subagents.getProvider(CONTEXT_INCLUSIVE_FORK_PROVIDER)).toBeDefined()
 
-      parent = await ctx.agentLoop.create(SessionId('btw-inflight-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('btw-inflight-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
       parentId = parent.id
       // 第 1 轮：正常完成，成为旁问种子里的已完成轮次。
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '先给出第一轮结论' }] }))
@@ -249,7 +249,7 @@ describe('进行中轮次（In-flight step）旁问上下文支持', () => {
       const plugin = ctx.plugin(sourcePlugin)
       await plugin.await()
 
-      parent = await ctx.agentLoop.create(SessionId('btw-first-turn-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
+      parent = await createTestAgent(ctx, SessionId('btw-first-turn-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
       parentId = parent.id
       parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '首轮提问：请执行慢任务' }] }))
       await parent.whenIdle()
