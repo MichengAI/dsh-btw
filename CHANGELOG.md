@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.2] - 2026-12-27
+
+- **Supports DeepSeek Harness `0.4.0-rc.1`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings now run on DeepSeek Harness `0.4.0-rc.1`, while keeping backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, and `0.4.0-alpha.2`).
+- **Confirmed dock width behavior on `0.4.0-rc.1`**: The side-question dock above the composer continues to follow the host composer width and adapts smoothly across window sizes.
+- **Updated compatibility matrix and documentation**: Added `0.4.0-rc.1` to the verified compatibility matrix and updated all localized README compatibility notes to match.
+
 ## [1.6.1] - 2026-12-26
 
 - **Supports DeepSeek Harness `0.4.0-alpha.2`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings now run on DeepSeek Harness `0.4.0-alpha.2`, while keeping full backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`).
