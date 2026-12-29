@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.6.3] - 2026-12-29
+
+- **Supports DeepSeek Harness `0.4.0-rc.2`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings continue to run cleanly on DeepSeek Harness `0.4.0-rc.2`, while keeping backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, `0.4.0-alpha.2`, and `0.4.0-rc.1`).
+- **Updated compatibility matrix and documentation**: Added `0.4.0-rc.2` to the verified compatibility matrix and updated all localized README compatibility notes to match.
+
 ## [1.6.2] - 2026-12-27
 
 - **Supports DeepSeek Harness `0.4.0-rc.1`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings now run on DeepSeek Harness `0.4.0-rc.1`, while keeping backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, and `0.4.0-alpha.2`).
