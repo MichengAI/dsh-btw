@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0] - 2027-01-01
+
+- **Optional composer shortcut button for side questions (off by default)**: Enable **Show shortcut button in composer** under **Plugins → `@michengai/dsh-btw`** and save to display a compact icon button beside the model selector, opening side questions in one click without typing `/btw`. It always stays hidden in subagent sessions so existing users and compact toolbars remain undisturbed (#35).
+- **Supports both quoted and plain side questions**: Clicking the button with selected conversation text opens the **Ask about this text** dialog with **Explain this** available; clicking with no selection (or with non-conversation selections such as composer draft text) opens the plain **Ask a side question** dialog. Your composer draft is never modified, and focus returns after closing or sending.
+- **Locks settings controls while saving**: While saving side-question settings, the toggle, text fields, and action buttons are temporarily disabled to prevent conflicting edits, and are re-enabled automatically if saving fails.
+- **Updated all 8 built-in interface locales**: Added localized copy for the composer button tooltip, reference-free dialog, and new toggle setting across all 8 built-in languages.
+
 ## [1.6.3] - 2026-12-29
 
 - **Supports DeepSeek Harness `0.4.0-rc.2`**: `/btw` side questions, in-flight full-context follow-ups, text-selection quoting, reply preview confirmation, and side-question settings continue to run cleanly on DeepSeek Harness `0.4.0-rc.2`, while keeping backward compatibility from `0.2.2-rc.1` onward (including `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, `0.4.0-alpha.2`, and `0.4.0-rc.1`).
