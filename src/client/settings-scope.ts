@@ -31,6 +31,54 @@ export interface BtwSettingsScope {
   bound(): boolean
 }
 
+/** 跨设置卡片与输入框按钮共享的订阅源；configForms 未就绪或卸载时安全回退 false。 */
+export interface BtwSettingsHolder {
+  getShowInputButton(): boolean
+  subscribe(listener: () => void): () => void
+  attach(scope: BtwSettingsScope): () => void
+}
+
+/** 从快照读取输入框快捷按钮开关；未就绪、缺失或非布尔值一律安全回退 `false`。 */
+export function readShowInputButton(snapshot: SettingsFormSnapshot): boolean {
+  return snapshot.status === 'ready' && snapshot.value?.showInputButton === true
+}
+
+/** 创建可复用的设置持有人：允许软注入的 configForms 随时挂载或卸载而不阻塞插件激活。 */
+export function createSettingsHolder(): BtwSettingsHolder {
+  let current: BtwSettingsScope | undefined
+  let currentOff: (() => void) | undefined
+  const listeners = new Set<() => void>()
+  const notify = (): void => { for (const listener of listeners) listener() }
+
+  return {
+    getShowInputButton() {
+      if (!current || !current.bound()) return false
+      try {
+        return readShowInputButton(current.getSnapshot())
+      } catch {
+        return false
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    attach(scope) {
+      currentOff?.()
+      current = scope
+      currentOff = scope.subscribe(notify)
+      notify()
+      return () => {
+        if (current !== scope) return
+        currentOff?.()
+        currentOff = undefined
+        current = undefined
+        notify()
+      }
+    },
+  }
+}
+
 /** 旁问插件在 Loader 里的 patch 行 id（`cordis.patch.yml` 的 `id:`）。 */
 const ROW_ID = 'michengai-btw'
 /** 插件包名；行级配置 key 的前半段。 */

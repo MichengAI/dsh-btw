@@ -24,7 +24,11 @@ interface Registered {
   component: unknown
 }
 
-function harness(options: { namespaces?: readonly string[]; withConfigForms?: boolean }) {
+function harness(options: {
+  namespaces?: readonly string[]
+  withConfigForms?: boolean
+  initialSnapshot?: { status: 'idle' | 'loading' | 'ready' | 'unavailable'; value?: Record<string, unknown>; writable?: boolean; revision?: number }
+}) {
   const registered: Registered[] = []
   const ctx = new Context()
   const commandUi = {
@@ -36,7 +40,7 @@ function harness(options: { namespaces?: readonly string[]; withConfigForms?: bo
   }
   let implementation = clientPlugin
   const fallback = createRequire(import.meta.url)
-  const safeRequire = ((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? { Modal: () => null, Button: () => null } : fallback(id)) as typeof fallback
+  const safeRequire = ((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? { Modal: () => null, Button: () => null, Switch: () => null, Tooltip: ({ children }: { children: unknown }) => children } : fallback(id)) as typeof fallback
   vi.stubGlobal('window', {
     localStorage: { getItem: () => null, setItem: () => {} },
     __ModuleLoader__: { load: (entry: { factory: (require: typeof fallback) => typeof clientPlugin }) => { implementation = entry.factory(safeRequire) } },
@@ -65,18 +69,29 @@ function harness(options: { namespaces?: readonly string[]; withConfigForms?: bo
   const LocaleRuntime = hostLocaleRuntime()
   ctx.provide('locale', new LocaleRuntime(ctx))
   new Remote(ctx)
+  let snapshot = options.initialSnapshot ?? { status: 'ready', value: {}, writable: true, revision: 1 }
+  const formListeners = new Set<() => void>()
   if (options.withConfigForms !== false) {
     const namespaces = (options.namespaces ?? [ROW_CONFIG_KEY.split('#')[1]!]).map(ns => ({ ns }))
     ctx.provide('configForms', {
       describe: () => ({
         getSnapshot: () => ({ status: 'ready', view: { namespaces } }),
-        subscribe: () => () => {},
+        subscribe: (listener: () => void) => { formListeners.add(listener); return () => formListeners.delete(listener) },
         load: () => Promise.resolve(),
       }),
-      get: (entryId: string) => ({ getSnapshot: () => ({ status: 'ready', value: {}, writable: true, revision: 1 }), subscribe: () => () => {}, mutate: () => Promise.resolve(true), __entryId: entryId }),
+      get: (entryId: string) => ({
+        getSnapshot: () => snapshot,
+        subscribe: (listener: () => void) => { formListeners.add(listener); return () => formListeners.delete(listener) },
+        mutate: () => Promise.resolve(true),
+        __entryId: entryId,
+      }),
     })
   }
-  return { ctx, registered, implementation: () => implementation }
+  const updateSnapshot = (next: typeof snapshot) => {
+    snapshot = next
+    for (const listener of formListeners) listener()
+  }
+  return { ctx, registered, implementation: () => implementation, updateSnapshot }
 }
 
 it('configForms 到位时把设置卡片同时注册到包级与行级两个配置槽', async () => {
@@ -121,10 +136,71 @@ it('宿主没有 configForms 时整个客户端插件照常激活，只是不出
     expect(registered.some(entry => entry.name === 'plugins.bundle.config')).toBe(false)
     // 其余槽照常注册：缺设置服务不能把旁问本身也拖垮。
     expect(registered.some(entry => entry.name === 'conversation.input.dock')).toBe(true)
+    expect(registered.some(entry => entry.name === 'conversation.input.right')).toBe(true)
   } finally {
     await plugin.dispose()
     await ctx.fiber.dispose()
   }
+})
+
+it('conversation.input.right 注册在会话右侧控件槽且按宿主 SessionStandardProps 判定隐藏态', async () => {
+  const { ctx, registered, implementation } = harness({})
+  const plugin = ctx.plugin((scope: Context) => { (implementation() as typeof clientPlugin).apply(scope) })
+  try {
+    await plugin.await()
+    await new Promise(resolve => setImmediate(resolve))
+    const inputBtn = registered.find(entry => entry.name === 'conversation.input.right')
+    expect(inputBtn).toBeDefined()
+    expect(inputBtn?.key ?? (inputBtn as { id?: string })?.id).toBe('michengai-btw')
+    expect(typeof inputBtn?.component).toBe('function')
+
+    const render = inputBtn!.component as (props: unknown) => { props?: { sessionId?: string; hidden?: boolean; settings?: { getShowInputButton(): boolean } } } | null
+    const t = (key: string) => key
+
+    const main = render({ t, sessionId: 'main-1', useSession: (sel: (s: { sessionId: string; subagent: null }) => unknown) => sel({ sessionId: 'main-1', subagent: null }) })
+    expect(main?.props?.sessionId).toBe('main-1')
+    expect(main?.props?.hidden).toBe(false)
+    expect(main?.props?.settings?.getShowInputButton()).toBe(false)
+
+    const sub = render({ t, sessionId: 'sub-1', useSession: (sel: (s: { sessionId: string; subagent: object }) => unknown) => sel({ sessionId: 'sub-1', subagent: { mode: 'fork' } }) })
+    expect(sub?.props?.sessionId).toBe('sub-1')
+    expect(sub?.props?.hidden).toBe(true)
+
+    const missing = render({ t, useSession: () => undefined })
+    expect(missing).toBeNull()
+  } finally {
+    await plugin.dispose()
+    await ctx.fiber.dispose()
+  }
+})
+
+it('configForms 快照变动与插件卸载时同步更新 conversation.input.right 的 settingsHolder', async () => {
+  const { ctx, registered, implementation, updateSnapshot } = harness({
+    initialSnapshot: { status: 'ready', value: { showInputButton: true }, writable: true, revision: 1 },
+  })
+  const plugin = ctx.plugin((scope: Context) => { (implementation() as typeof clientPlugin).apply(scope) })
+  await plugin.await()
+  await new Promise(resolve => setImmediate(resolve))
+
+  const inputBtn = registered.find(entry => entry.name === 'conversation.input.right')
+  expect(inputBtn).toBeDefined()
+  const render = inputBtn!.component as (props: unknown) => { props?: { settings?: { getShowInputButton(): boolean } } } | null
+  const settings = render({
+    t: (key: string) => key,
+    sessionId: 'main-1',
+    useSession: (sel: (s: { sessionId: string; subagent: null }) => unknown) => sel({ sessionId: 'main-1', subagent: null }),
+  })?.props?.settings
+  expect(settings?.getShowInputButton()).toBe(true)
+
+  updateSnapshot({ status: 'ready', value: { showInputButton: false }, writable: true, revision: 2 })
+  expect(settings?.getShowInputButton()).toBe(false)
+
+  updateSnapshot({ status: 'ready', value: { showInputButton: true }, writable: true, revision: 3 })
+  expect(settings?.getShowInputButton()).toBe(true)
+
+  await plugin.dispose()
+  expect(settings?.getShowInputButton()).toBe(false)
+  await ctx.fiber.dispose()
 })
 
 // 这个 bug 在真机上是可见的：宿主对同一个槽先要 `view: 'summary'`（列表里的一行），

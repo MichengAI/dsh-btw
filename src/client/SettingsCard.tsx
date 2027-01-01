@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import { MAX_PROMPT_LENGTH, MAX_TOOL_NAME_LENGTH } from '../limits'
 import { clampPrompt, formatToolList, parseToolList, type BtwSettingsScope } from './settings-scope'
 
@@ -38,6 +38,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
   const snapshot = React.useSyncExternalStore(scope.subscribe, scope.getSnapshot, scope.getSnapshot)
   const savedTools = formatToolList(snapshot.value?.allowedTools)
   const savedPrompt = clampPrompt(snapshot.value?.promptPrefix)
+  const savedShowInputButton = snapshot.value?.showInputButton === true
   // 内置提示词就是「未配置」时真正生效的那段文案。输入框以它为起点，用户才能直接在上面改，
   // 而不是对着一张空白框去猜内置写了什么。
   const builtInPrompt = t('agent.promptPrefix' as never)
@@ -45,6 +46,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
   const editablePrompt = savedPrompt === '' ? builtInPrompt : savedPrompt
   const [toolsText, setToolsText] = React.useState(savedTools)
   const [promptText, setPromptText] = React.useState(editablePrompt)
+  const [showInputButton, setShowInputButton] = React.useState(savedShowInputButton)
   const [state, setState] = React.useState<SaveState>('idle')
   const [error, setError] = React.useState<string | undefined>(undefined)
   // 只有宿主真的服务了本插件的命名空间，才算「读到了配置」。
@@ -53,7 +55,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
 
   // 镜像刷新（切页回来、别处改配置）时重置草稿：只在「已加载且值真的变了」时覆盖，
   // 否则会把用户正在输入的内容打回旧值。
-  const signature = `${savedTools}\u0000${editablePrompt}`
+  const signature = `${savedTools}\u0000${editablePrompt}\u0000${savedShowInputButton ? '1' : '0'}`
   const lastSignature = React.useRef(signature)
   React.useEffect(() => {
     if (!loaded) return
@@ -61,13 +63,14 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
     lastSignature.current = signature
     setToolsText(savedTools)
     setPromptText(editablePrompt)
+    setShowInputButton(savedShowInputButton)
     setState('idle')
     setError(undefined)
-  }, [loaded, signature, savedTools, editablePrompt])
+  }, [loaded, signature, savedTools, editablePrompt, savedShowInputButton])
 
   const writable = snapshot.writable === true && scope.bound()
   // 与「当前起点的文案」比，不是与已保存值比：内置文案预填后原样不动，不该算改动。
-  const dirty = toolsText !== savedTools || promptText !== editablePrompt
+  const dirty = toolsText !== savedTools || promptText !== editablePrompt || showInputButton !== savedShowInputButton
 
   const save = async (): Promise<void> => {
     const tools = parseToolList(toolsText)
@@ -86,13 +89,14 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
       const accepted = await scope.setMany([
         ['allowedTools', tools],
         ['promptPrefix', stored],
+        ['showInputButton', showInputButton],
       ])
       if (accepted === false) {
         setState('error')
         setError(t('settings.unavailable' as never))
         return
       }
-      lastSignature.current = `${tools.join('\n')}\u0000${stored === '' ? builtInPrompt : stored}`
+      lastSignature.current = `${tools.join('\n')}\u0000${stored === '' ? builtInPrompt : stored}\u0000${showInputButton ? '1' : '0'}`
       setState('saved')
     } catch (cause) {
       setState('error')
@@ -103,6 +107,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
   const reset = (): void => {
     setToolsText('')
     setPromptText(builtInPrompt)
+    setShowInputButton(false)
     setState('idle')
     setError(undefined)
   }
@@ -116,6 +121,18 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
       <h3 className="btw-settings-title">{t('settings.title' as never)}</h3>
       <p className="btw-settings-description">{t('settings.description' as never)}</p>
       {!writable && <p className="btw-settings-warning" role="status">{t('settings.unavailable' as never)}</p>}
+      <div className="btw-settings-toggle">
+        <div className="btw-settings-toggle-text">
+          <span className="btw-settings-label">{t('settings.showInputButtonLabel' as never)}</span>
+          <span className="btw-settings-hint">{t('settings.showInputButtonHint' as never)}</span>
+        </div>
+        <Switch
+          checked={showInputButton}
+          disabled={!writable || state === 'saving'}
+          label={t('settings.showInputButtonLabel' as never)}
+          onChange={next => { setShowInputButton(next); setState('idle'); setError(undefined) }}
+        />
+      </div>
       <label className="btw-settings-field">
         <span className="btw-settings-label">{t('settings.allowedToolsLabel' as never)}</span>
         <textarea
@@ -124,7 +141,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
           rows={4}
           spellCheck={false}
           placeholder={t('settings.allowedToolsPlaceholder' as never)}
-          disabled={!writable}
+          disabled={!writable || state === 'saving'}
           onChange={event => { setToolsText(event.target.value); setState('idle'); setError(undefined) }}
         />
         <span className="btw-settings-hint">{t('settings.allowedToolsHint' as never)}</span>
@@ -137,7 +154,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
           rows={10}
           spellCheck={false}
           placeholder={t('settings.promptPlaceholder' as never)}
-          disabled={!writable}
+          disabled={!writable || state === 'saving'}
           onChange={event => { setPromptText(event.target.value); setState('idle'); setError(undefined) }}
         />
         <span className="btw-settings-hint">{t('settings.promptHint' as never)}</span>
@@ -145,7 +162,7 @@ function SettingsForm({ t, scope }: { t: CardProps['t']; scope: BtwSettingsScope
       {error !== undefined && <p className="btw-settings-error" role="alert">{error}</p>}
       <div className="btw-settings-actions">
         <Button variant="primary" disabled={!writable || !dirty || state === 'saving'} onClick={() => void save()}>{t(state === 'saving' ? 'settings.saving' as never : 'settings.save' as never)}</Button>
-        <Button disabled={!writable || (!dirty && savedTools === '' && savedPrompt === '')} onClick={reset}>{t('settings.reset' as never)}</Button>
+        <Button disabled={!writable || state === 'saving' || (!dirty && savedTools === '' && savedPrompt === '' && !savedShowInputButton)} onClick={reset}>{t('settings.reset' as never)}</Button>
         {state === 'saved' && <span className="btw-settings-saved" role="status">{t('settings.saved' as never)}</span>}
       </div>
     </div>

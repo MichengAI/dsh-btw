@@ -7,10 +7,13 @@ import {
   BUNDLE_NAME,
   ROW_CONFIG_KEY,
   clampPrompt,
+  createSettingsHolder,
   createSettingsScope,
   formatToolList,
   parseToolList,
   pickNamespace,
+  readShowInputButton,
+  type BtwSettingsScope,
   type HostConfigForm,
   type HostConfigForms,
   type SettingsFormSnapshot,
@@ -157,6 +160,7 @@ it('卡片回显已保存的白名单与提示词，保存时一次写出两个�
   expect(mutate.mock.calls[0]![0]).toEqual([
     { op: 'set', path: ['allowedTools'], value: ['pele_draw', 'ops_bash'] },
     { op: 'set', path: ['promptPrefix'], value: '只给结论' },
+    { op: 'set', path: ['showInputButton'], value: false },
   ])
   expect(container.querySelector('.btw-settings-saved')?.textContent).toBe(t('settings.saved'))
 })
@@ -211,6 +215,7 @@ it('把提示词改回内置原文时存空串，恢复「未配置」语义', a
   expect(mutate.mock.calls[0]![0]).toEqual([
     { op: 'set', path: ['allowedTools'], value: [] },
     { op: 'set', path: ['promptPrefix'], value: '' },
+    { op: 'set', path: ['showInputButton'], value: false },
   ])
 })
 
@@ -268,4 +273,305 @@ it('不给 view 时按表单渲染（宿主省略 view 的老契约）', async (
   const scope = createSettingsScope(fakeForms().forms)
   await act(async () => root.render(React.createElement(BtwSettingsCard, { t: translate('zh') as never, scope })))
   expect(container.querySelector('[data-btw-settings="card"]')).not.toBeNull()
+})
+
+it('输入框快捷按钮开关默认关闭；仅改开关即可保存与恢复默认', async () => {
+  const { forms, mutate } = fakeForms({
+    snapshot: { status: 'ready', writable: true, revision: 1, value: { allowedTools: [], promptPrefix: '' } },
+  })
+  const scope = createSettingsScope(forms)
+  const t = translate('zh')
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  expect(toggle).not.toBeNull()
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  const save = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.save'))!
+  const reset = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.reset'))!
+  expect(save.disabled).toBe(true)
+  expect(reset.disabled).toBe(true)
+
+  await act(async () => toggle.click())
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(save.disabled).toBe(false)
+  expect(reset.disabled).toBe(false)
+
+  await act(async () => save.click())
+  expect(mutate).toHaveBeenCalledOnce()
+  expect(mutate.mock.calls[0]![0]).toEqual([
+    { op: 'set', path: ['allowedTools'], value: [] },
+    { op: 'set', path: ['promptPrefix'], value: '' },
+    { op: 'set', path: ['showInputButton'], value: true },
+  ])
+})
+
+it('仅已保存 showInputButton 为 true 时恢复默认按钮仍可用，并切回 false', async () => {
+  const { forms } = fakeForms({
+    snapshot: { status: 'ready', writable: true, revision: 2, value: { allowedTools: [], promptPrefix: '', showInputButton: true } },
+  })
+  const scope = createSettingsScope(forms)
+  const t = translate('zh')
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  const save = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.save'))!
+  const reset = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.reset'))!
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(reset.disabled).toBe(false)
+  expect(save.disabled).toBe(true)
+
+  await act(async () => reset.click())
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(save.disabled).toBe(false)
+})
+
+it('宿主不可写时开关同样禁用', async () => {
+  const { forms } = fakeForms({ snapshot: { status: 'ready', writable: false, revision: 1, value: { showInputButton: true } } })
+  const scope = createSettingsScope(forms)
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: translate('zh') as never, scope })))
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  expect(toggle.disabled).toBe(true)
+})
+
+it('readShowInputButton 仅在 ready 且严格布尔 true 时返回 true', () => {
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: true } })).toBe(true)
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: false } })).toBe(false)
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: 'true' } })).toBe(false)
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: 1 } })).toBe(false)
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: null } })).toBe(false)
+  expect(readShowInputButton({ status: 'ready', value: { showInputButton: undefined } })).toBe(false)
+  expect(readShowInputButton({ status: 'idle', value: { showInputButton: true } })).toBe(false)
+  expect(readShowInputButton({ status: 'loading', value: { showInputButton: true } })).toBe(false)
+  expect(readShowInputButton({ status: 'unavailable', value: { showInputButton: true } })).toBe(false)
+})
+
+it('createSettingsHolder 处理 detach 通知、旧 disposer 竞态、未 bound 与 getSnapshot 抛错', () => {
+  const holder = createSettingsHolder()
+  const listener = vi.fn()
+  const unsub = holder.subscribe(listener)
+  expect(holder.getShowInputButton()).toBe(false)
+
+  const makeScope = (options: {
+    bound?: boolean
+    snapshot?: SettingsFormSnapshot
+    throwOnRead?: boolean
+  }): BtwSettingsScope & { emit(): void } => {
+    const subs = new Set<() => void>()
+    return {
+      bound: () => options.bound ?? true,
+      getSnapshot: () => {
+        if (options.throwOnRead) throw new Error('boom')
+        return options.snapshot ?? { status: 'ready', value: { showInputButton: true } }
+      },
+      subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) },
+      setMany: async () => true,
+      emit: () => { for (const fn of subs) fn() },
+    }
+  }
+
+  const scopeA = makeScope({ snapshot: { status: 'ready', value: { showInputButton: true } } })
+  const detachA = holder.attach(scopeA)
+  expect(holder.getShowInputButton()).toBe(true)
+  expect(listener).toHaveBeenCalledTimes(1)
+
+  // attach 新 scope 后，旧 scope 的迟到 disposer 不得误摘新 scope
+  const scopeB = makeScope({ snapshot: { status: 'ready', value: { showInputButton: true } } })
+  const detachB = holder.attach(scopeB)
+  expect(listener).toHaveBeenCalledTimes(2)
+  detachA()
+  expect(holder.getShowInputButton()).toBe(true)
+  expect(listener).toHaveBeenCalledTimes(2)
+
+  // detach 当前 scope 后回退 false 并通知订阅者
+  detachB()
+  expect(holder.getShowInputButton()).toBe(false)
+  expect(listener).toHaveBeenCalledTimes(3)
+
+  // 未 bound / getSnapshot 抛错 / status !== 'ready' 均安全返回 false
+  const detachUnbound = holder.attach(makeScope({ bound: false }))
+  expect(holder.getShowInputButton()).toBe(false)
+  detachUnbound()
+
+  const detachThrow = holder.attach(makeScope({ throwOnRead: true }))
+  expect(holder.getShowInputButton()).toBe(false)
+  detachThrow()
+
+  const detachLoading = holder.attach(makeScope({ snapshot: { status: 'loading', value: { showInputButton: true } } }))
+  expect(holder.getShowInputButton()).toBe(false)
+  detachLoading()
+
+  unsub()
+})
+
+it('SettingsCard 对非布尔 showInputButton 均按关闭显示', async () => {
+  for (const raw of ['true', 1, null, undefined] as const) {
+    const { forms } = fakeForms({
+      snapshot: { status: 'ready', writable: true, revision: 1, value: { showInputButton: raw } },
+    })
+    const scope = createSettingsScope(forms)
+    await act(async () => root.render(React.createElement(BtwSettingsCard, { t: translate('zh') as never, scope })))
+    const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    await act(async () => root.unmount())
+    root = createRoot(container)
+  }
+})
+
+it('外部快照仅 showInputButton 变更（revision 递增）时开关草稿同步重置', async () => {
+  let snapshot: SettingsFormSnapshot = {
+    status: 'ready',
+    writable: true,
+    revision: 1,
+    value: { allowedTools: ['pele_draw'], promptPrefix: '只给结论', showInputButton: false },
+  }
+  const listeners = new Set<() => void>()
+  const forms: HostConfigForms = {
+    describe: () => ({
+      getSnapshot: () => ({ status: 'ready', view: { namespaces: ['michengai-btw'].map(ns => ({ ns })) } }),
+      subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
+      load: () => Promise.resolve(),
+    }),
+    get: () => ({
+      getSnapshot: () => snapshot,
+      subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
+      mutate: () => Promise.resolve(true),
+    }),
+  }
+  const scope = createSettingsScope(forms)
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: translate('zh') as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  await act(async () => toggle.click())
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+
+  // 外部推送新 revision，仅将 showInputButton 从 false 改写为 true，随后再改回 false
+  snapshot = {
+    status: 'ready',
+    writable: true,
+    revision: 2,
+    value: { allowedTools: ['pele_draw'], promptPrefix: '只给结论', showInputButton: true },
+  }
+  await act(async () => { for (const listener of listeners) listener() })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+
+  snapshot = {
+    status: 'ready',
+    writable: true,
+    revision: 3,
+    value: { allowedTools: ['pele_draw'], promptPrefix: '只给结论', showInputButton: false },
+  }
+  await act(async () => { for (const listener of listeners) listener() })
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+})
+
+it('createSettingsHolder.attach 切换 scope 时解除旧 scope 订阅', () => {
+  const holder = createSettingsHolder()
+  const listener = vi.fn()
+  const unsub = holder.subscribe(listener)
+
+  const makeScope = (value: boolean): BtwSettingsScope & { emit(): void } => {
+    const subs = new Set<() => void>()
+    return {
+      bound: () => true,
+      getSnapshot: () => ({ status: 'ready', value: { showInputButton: value } }),
+      subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) },
+      setMany: async () => true,
+      emit: () => { for (const fn of subs) fn() },
+    }
+  }
+
+  const scope1 = makeScope(true)
+  const scope2 = makeScope(false)
+  holder.attach(scope1)
+  expect(listener).toHaveBeenCalledTimes(1)
+
+  const detach2 = holder.attach(scope2)
+  expect(listener).toHaveBeenCalledTimes(2)
+
+  // 旧 scope1 再次触发变更通知时，holder 订阅者不得再收到通知
+  scope1.emit()
+  expect(listener).toHaveBeenCalledTimes(2)
+
+  // 新 scope2 仍正常转发通知
+  scope2.emit()
+  expect(listener).toHaveBeenCalledTimes(3)
+
+  detach2()
+  unsub()
+})
+
+it('保存请求在途期间 Switch、两个 textarea、reset 与 save 全部禁用，完成后恢复可用', async () => {
+  let resolveMutate!: (value: boolean) => void
+  const { forms } = fakeForms({
+    snapshot: { status: 'ready', writable: true, revision: 1, value: { allowedTools: [], promptPrefix: '', showInputButton: false } },
+    mutate: () => new Promise<boolean>(resolve => { resolveMutate = resolve }),
+  })
+  const scope = createSettingsScope(forms)
+  const t = translate('zh')
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  const textareas = [...container.querySelectorAll('textarea')]
+  expect(textareas).toHaveLength(2)
+  const buttons = [...container.querySelectorAll('button')]
+  const save = buttons.find(button => button.textContent === t('settings.save'))!
+  const reset = buttons.find(button => button.textContent === t('settings.reset'))!
+
+  await act(async () => toggle.click())
+  expect(toggle.disabled).toBe(false)
+  expect(textareas[0]!.disabled).toBe(false)
+  expect(textareas[1]!.disabled).toBe(false)
+  expect(reset.disabled).toBe(false)
+  expect(save.disabled).toBe(false)
+
+  await act(async () => { save.click() })
+  expect(toggle.disabled).toBe(true)
+  expect(textareas[0]!.disabled).toBe(true)
+  expect(textareas[1]!.disabled).toBe(true)
+  expect(reset.disabled).toBe(true)
+  expect(save.disabled).toBe(true)
+
+  await act(async () => { resolveMutate(true) })
+  expect(toggle.disabled).toBe(false)
+  expect(textareas[0]!.disabled).toBe(false)
+  expect(textareas[1]!.disabled).toBe(false)
+  expect(reset.disabled).toBe(false)
+  expect(save.disabled).toBe(false)
+})
+
+it('保存被拒绝（mutate 返回 false）时显示错误提示并恢复 Switch 可用', async () => {
+  const { forms } = fakeForms({
+    snapshot: { status: 'ready', writable: true, revision: 1, value: { allowedTools: [], promptPrefix: '', showInputButton: false } },
+    mutate: () => Promise.resolve(false),
+  })
+  const scope = createSettingsScope(forms)
+  const t = translate('zh')
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  const save = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.save'))!
+  await act(async () => toggle.click())
+  await act(async () => { save.click() })
+
+  expect(container.querySelector('.btw-settings-error')?.textContent).toBe(t('settings.unavailable'))
+  expect(toggle.disabled).toBe(false)
+})
+
+it('保存抛错（mutate reject）时显示错误提示并恢复 Switch 可用', async () => {
+  const { forms } = fakeForms({
+    snapshot: { status: 'ready', writable: true, revision: 1, value: { allowedTools: [], promptPrefix: '', showInputButton: false } },
+    mutate: () => Promise.reject(new Error('save failed')),
+  })
+  const scope = createSettingsScope(forms)
+  const t = translate('zh')
+  await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
+
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  const save = [...container.querySelectorAll('button')].find(button => button.textContent === t('settings.save'))!
+  await act(async () => toggle.click())
+  await act(async () => { save.click() })
+
+  expect(container.querySelector('.btw-settings-error')?.textContent).toBe('save failed')
+  expect(toggle.disabled).toBe(false)
 })

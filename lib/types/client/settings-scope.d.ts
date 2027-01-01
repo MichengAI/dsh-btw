@@ -41,6 +41,16 @@ export interface BtwSettingsScope {
     /** 当前是否已经绑定了宿主真正在服务的命名空间。 */
     bound(): boolean;
 }
+/** 跨设置卡片与输入框按钮共享的订阅源；configForms 未就绪或卸载时安全回退 false。 */
+export interface BtwSettingsHolder {
+    getShowInputButton(): boolean;
+    subscribe(listener: () => void): () => void;
+    attach(scope: BtwSettingsScope): () => void;
+}
+/** 从快照读取输入框快捷按钮开关；未就绪、缺失或非布尔值一律安全回退 `false`。 */
+export declare function readShowInputButton(snapshot: SettingsFormSnapshot): boolean;
+/** 创建可复用的设置持有人：允许软注入的 configForms 随时挂载或卸载而不阻塞插件激活。 */
+export declare function createSettingsHolder(): BtwSettingsHolder;
 /** 插件包名；行级配置 key 的前半段。 */
 export declare const BUNDLE_NAME = "@michengai/dsh-btw";
 /** `plugins.row.config` 的 key：`<包名>#<patch 行 id>`。 */

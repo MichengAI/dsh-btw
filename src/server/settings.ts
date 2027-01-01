@@ -47,17 +47,22 @@ export const Config: z<any> = z.object({
   promptPrefix: volatileField(z.string().default('').description(
     'Instruction text that replaces the built-in side-question prompt. Empty keeps the built-in prompt; the tool-permission sentence is always appended.',
   )),
+  showInputButton: volatileField(z.boolean().default(false).description(
+    'Show a compact side-question icon button on the right side of the composer input bar. Disabled by default.',
+  )),
 }).default({})
 
-/** 解析后的配置：只保留执行期真正会用到的两个值。 */
+/** 解析后的配置：只保留执行期与界面真正会用到的值。 */
 export interface BtwSettings {
   /** 除 send_message 之外允许调用的工具名（已去重、去空、截断）。 */
   readonly allowedTools: readonly string[]
   /** 覆盖内置提示词的自定义指令；空串表示使用内置文案。 */
   readonly promptPrefix: string
+  /** 是否在输入框右侧显示旁问快捷图标按钮，默认关闭。 */
+  readonly showInputButton: boolean
 }
 
-const EMPTY: BtwSettings = { allowedTools: [], promptPrefix: '' }
+const EMPTY: BtwSettings = { allowedTools: [], promptPrefix: '', showInputButton: false }
 
 /** Volatile 字段到达插件时可能是 cosmokit 的引用对象，读值前必须解包。 */
 function unwrap(value: unknown): unknown {
@@ -88,10 +93,11 @@ function normalizeTools(value: unknown): readonly string[] {
  */
 export function readSettings(raw: unknown): BtwSettings {
   if (raw === undefined || raw === null || typeof raw !== 'object') return EMPTY
-  const fields = raw as { allowedTools?: unknown; promptPrefix?: unknown }
+  const fields = raw as { allowedTools?: unknown; promptPrefix?: unknown; showInputButton?: unknown }
   const allowedTools = normalizeTools(unwrap(fields.allowedTools))
   const prompt = unwrap(fields.promptPrefix)
   const promptPrefix = typeof prompt === 'string' ? prompt.trim().slice(0, MAX_PROMPT_LENGTH) : ''
-  if (allowedTools.length === 0 && promptPrefix === '') return EMPTY
-  return { allowedTools, promptPrefix }
+  const showInputButton = unwrap(fields.showInputButton) === true
+  if (allowedTools.length === 0 && promptPrefix === '' && !showInputButton) return EMPTY
+  return { allowedTools, promptPrefix, showInputButton }
 }

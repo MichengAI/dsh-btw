@@ -48,6 +48,8 @@ export const CSS = `
 .btw-settings-summary{margin:0;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .btw-settings-warning{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary))}
 .btw-settings-field{display:flex;flex-direction:column;gap:6px}
+.btw-settings-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.btw-settings-toggle-text{display:flex;flex-direction:column;gap:4px;min-width:0}
 .btw-settings-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .btw-settings-textarea{font:inherit;font-size:12px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);resize:vertical;box-sizing:border-box}
 .btw-settings-prompt{min-height:120px}

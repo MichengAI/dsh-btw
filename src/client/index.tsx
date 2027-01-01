@@ -23,7 +23,8 @@ import { createOfficialQuoteRule, OfficialQuotePreview, safeRegisterUserTextRule
 import { NativeBtwAskAction, safeRegisterInteraction } from './NativeBtwAsk'
 import { LOCALE_DICTIONARIES, normalizeLocale, NS, type BtwTranslate } from '../locales'
 import { BtwSettingsCard, type BtwSettingsFace } from './SettingsCard'
-import { createSettingsScope, BUNDLE_NAME, ROW_CONFIG_KEY, type BtwSettingsScope, type HostConfigForms } from './settings-scope'
+import { BtwInputButton } from './InputButton'
+import { createSettingsHolder, createSettingsScope, BUNDLE_NAME, ROW_CONFIG_KEY, type BtwSettingsScope, type HostConfigForms } from './settings-scope'
 
 export const inject = ['slots', 'remote', 'remote.commands', 'locale', 'conversation', 'sessions']
 
@@ -475,7 +476,33 @@ export function apply(ctx: Context): void {
       </>
     )
   }
+  const settingsHolder = createSettingsHolder()
+
+  function InputButton(props: PropsRuntime<'conversation.input.right'> & {
+    sessionId?: string
+    session?: { sessionId?: string; subagent?: unknown }
+    useSession: <R>(selector: (session: { sessionId?: string; id?: string; subagent?: unknown }) => R) => R
+    t: BtwTranslate
+  }): React.JSX.Element | null {
+    // 宿主 0.2.2-rc.1 与 0.4.0-rc.2 的 SessionStandardProps 均固定提供 useSession，无条件调用以保持 hooks 顺序稳定。
+    const hookSessionId = props.useSession(session => session?.sessionId ?? session?.id)
+    const hookSubagent = props.useSession(session => Boolean(session?.subagent))
+    const sessionId = props.sessionId ?? props.session?.sessionId ?? hookSessionId
+    if (!sessionId) return null
+    const hidden = Boolean(props.session?.subagent) || hookSubagent || isSubagent(sessionId)
+    return (
+      <BtwInputButton
+        sessionId={sessionId}
+        hidden={hidden}
+        settings={settingsHolder}
+        t={props.t}
+      />
+    )
+  }
   slots.inject('conversation.input.dock', () => slots.register({ name: 'conversation.input.dock', id: 'michengai-btw', order: -50, locale: NS }, Dock))
+  try {
+    slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'michengai-btw', order: 10, locale: NS }, InputButton))
+  } catch {}
   try {
     slots.inject('conversation.chat.text-interaction', () => {
       try {
@@ -527,6 +554,7 @@ export function apply(ctx: Context): void {
     const forms = scope.get('configForms') as HostConfigForms | undefined
     if (!forms) return
     const settingsScope: BtwSettingsScope = createSettingsScope(forms)
+    scope.effect(() => settingsHolder.attach(settingsScope))
     const face: BtwSettingsFace = { scope: settingsScope }
     // 这两个槽的 SlotMap 契约由宿主 plugin-manager 包声明，btw 不依赖它，
     // 因此按结构化形状注册：宿主有该槽时才渲染，没有时 register 只是空转。

@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SelectionAsk } from '../src/client/SelectionAsk'
+import { triggerAskModal } from '../src/client/NativeBtwAsk'
 import { BubbleDock } from '../src/client/BubbleView'
 import { BubbleStore } from '../src/client/bubbles'
 import { translate } from '../src/locales'
@@ -271,6 +272,107 @@ it('当宿主 insertQuote 返回 false（如非 plain 状态或禁用引用）�
   expect(insertQuote).toHaveBeenCalledWith('引用中的原始正文')
   expect(mockInput.setDraft).toHaveBeenCalledWith('既有输入内容\n\n> 引用中的原始正文\n\n')
   expect(focus).toHaveBeenCalledTimes(1)
+})
+
+it('无引用模式隐藏引用块与「解释一下」，提交不带 reference 且不修改主输入框草稿', async () => {
+  const setDraft = vi.fn()
+  const insertQuote = vi.fn(() => true)
+  const focus = vi.fn()
+  const mockInput = {
+    state: { getSnapshot: () => ({ draft: '保留我的草稿', phase: 'plain' }) },
+    setDraft,
+    focus,
+    insertQuote,
+  }
+  await act(async () => root.render(React.createElement(React.Fragment, null,
+    React.createElement(SelectionAsk, { store, sessionId: 'session-a', t: translate(), input: mockInput }),
+    React.createElement(BubbleDock, { store, sessionId: 'session-a', t: translate() }))))
+
+  const prevBtn = document.createElement('button')
+  document.body.append(prevBtn)
+  prevBtn.focus()
+  try {
+    await act(async () => { triggerAskModal('session-a', '') })
+    expect(mount.querySelector('.btw-reference')).toBeNull()
+    expect([...mount.querySelectorAll('button')].find(btn => btn.textContent === '解释一下')).toBeUndefined()
+    expect(mount.querySelector('dialog')?.getAttribute('aria-label')).toBe('发起旁问')
+    expect(mount.querySelector('[role="alert"]')).toBeNull()
+
+    const textarea = mount.querySelector('textarea')!
+    await act(async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!
+      descriptor.set!.call(textarea, '一个直接旁问')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click('发送旁问')
+    expect(run).toHaveBeenCalledWith('session-a', expect.any(String), '一个直接旁问', expect.any(AbortSignal))
+    expect(setDraft).not.toHaveBeenCalled()
+    expect(insertQuote).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(prevBtn)
+  } finally {
+    prevBtn.remove()
+  }
+})
+
+it('没有 [data-conversation-scroll] 容器时仍可通过无引用模式打开并提交旁问', async () => {
+  const detached = document.createElement('div')
+  document.body.append(detached)
+  const detachedRoot = createRoot(detached)
+  try {
+    await act(async () => detachedRoot.render(React.createElement(SelectionAsk, {
+      store,
+      sessionId: 'session-no-scroll',
+      t: translate(),
+    })))
+    await act(async () => { triggerAskModal('session-no-scroll', '') })
+    expect(detached.querySelector('dialog')).not.toBeNull()
+    const textarea = detached.querySelector('textarea')!
+    await act(async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!
+      descriptor.set!.call(textarea, '无滚动容器提问')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const sendBtn = [...detached.querySelectorAll('button')].find(btn => btn.textContent === '发送旁问')!
+    await act(async () => sendBtn.click())
+    expect(run).toHaveBeenCalledWith('session-no-scroll', expect.any(String), '无滚动容器提问', expect.any(AbortSignal))
+  } finally {
+    await act(async () => detachedRoot.unmount())
+    detached.remove()
+  }
+})
+
+it('取消按钮与 Modal onClose（关闭按钮）关闭弹窗时均恢复触发前焦点', async () => {
+  const prevBtn = document.createElement('button')
+  document.body.append(prevBtn)
+  try {
+    prevBtn.focus()
+    await act(async () => { triggerAskModal('session-a', '') })
+    expect(mount.querySelector('dialog')).not.toBeNull()
+    await click('取消')
+    expect(mount.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(prevBtn)
+
+    prevBtn.focus()
+    await act(async () => { triggerAskModal('session-a', '') })
+    const closeBtn = mount.querySelector<HTMLButtonElement>('dialog button[aria-label="取消"]')!
+    expect(closeBtn).not.toBeNull()
+    await act(async () => { closeBtn.click() })
+    expect(mount.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(prevBtn)
+  } finally {
+    prevBtn.remove()
+  }
+})
+
+it('previousFocus 指向已脱离文档节点时关闭弹窗不抛错', async () => {
+  const ephemeralBtn = document.createElement('button')
+  document.body.append(ephemeralBtn)
+  ephemeralBtn.focus()
+  await act(async () => { triggerAskModal('session-a', '') })
+  ephemeralBtn.remove()
+  expect(ephemeralBtn.isConnected).toBe(false)
+  await expect(click('取消')).resolves.toBeUndefined()
+  expect(mount.querySelector('dialog')).toBeNull()
 })
 
 

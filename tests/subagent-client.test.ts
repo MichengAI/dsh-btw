@@ -32,7 +32,7 @@ async function setup() {
   let dock!: Dock
   let implementation = clientPlugin
   const fallback = createRequire(import.meta.url)
-  const safeRequire = ((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? { Modal: () => null, Button: () => null } : fallback(id)) as typeof fallback
+  const safeRequire = ((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? { Modal: () => null, Button: () => null, Switch: () => null, Tooltip: ({ children }: { children: unknown }) => children } : fallback(id)) as typeof fallback
   const loader = { load: (entry: { factory: (require: typeof fallback) => typeof clientPlugin }) => {
     implementation = entry.factory(safeRequire)
   } }

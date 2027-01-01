@@ -22,7 +22,7 @@ it('设置 schema 的每个字段都带 default 且标记 volatile', () => {
   const root = table.refs[String(table.uid)]
   expect(root?.type).toBe('object')
   const entries = Object.entries(root?.dict ?? {})
-  expect(entries.map(([key]) => key).sort()).toEqual(['allowedTools', 'promptPrefix'])
+  expect(entries.map(([key]) => key).sort()).toEqual(['allowedTools', 'promptPrefix', 'showInputButton'])
   const fieldOf = (name: string) => {
     const ref = root?.dict?.[name]
     expect(typeof ref, `${name} 应指向 refs 中的定义`).toBe('number')
@@ -30,8 +30,10 @@ it('设置 schema 的每个字段都带 default 且标记 volatile', () => {
   }
   expect(fieldOf('allowedTools').meta?.volatile, 'allowedTools 必须是 volatile').toBe(true)
   expect(fieldOf('promptPrefix').meta?.volatile, 'promptPrefix 必须是 volatile').toBe(true)
+  expect(fieldOf('showInputButton').meta?.volatile, 'showInputButton 必须是 volatile').toBe(true)
   expect(fieldOf('allowedTools').meta?.default).toEqual([])
   expect(fieldOf('promptPrefix').meta?.default).toBe('')
+  expect(fieldOf('showInputButton').meta?.default).toBe(false)
 })
 
 it('volatileField 在缺少 volatile() 的 schemastery 上退回 extra 标记', () => {
@@ -48,10 +50,10 @@ it('volatileField 在缺少 volatile() 的 schemastery 上退回 extra 标记', 
 })
 
 it('未配置时读到空配置，旁问行为与 1.1.1 完全一致', () => {
-  expect(readSettings(undefined)).toEqual({ allowedTools: [], promptPrefix: '' })
-  expect(readSettings(null)).toEqual({ allowedTools: [], promptPrefix: '' })
-  expect(readSettings({})).toEqual({ allowedTools: [], promptPrefix: '' })
-  expect(readSettings({ allowedTools: [], promptPrefix: '' })).toEqual({ allowedTools: [], promptPrefix: '' })
+  expect(readSettings(undefined)).toEqual({ allowedTools: [], promptPrefix: '', showInputButton: false })
+  expect(readSettings(null)).toEqual({ allowedTools: [], promptPrefix: '', showInputButton: false })
+  expect(readSettings({})).toEqual({ allowedTools: [], promptPrefix: '', showInputButton: false })
+  expect(readSettings({ allowedTools: [], promptPrefix: '', showInputButton: false })).toEqual({ allowedTools: [], promptPrefix: '', showInputButton: false })
   // 空配置返回同一个冻结对象，便于调用方按引用短路。
   expect(readSettings({})).toBe(readSettings(undefined))
 })
@@ -76,8 +78,16 @@ it('提示词 trim 后截断到上限，非字符串退回内置文案', () => {
 
 it('volatile 字段到达插件时是 Cosmokit 引用对象，读值前会解包', () => {
   const volatile = <T>(value: T) => ({ get: () => value })
-  expect(readSettings({ allowedTools: volatile(['pele_draw']), promptPrefix: volatile('只给结论') }))
-    .toEqual({ allowedTools: ['pele_draw'], promptPrefix: '只给结论' })
+  expect(readSettings({ allowedTools: volatile(['pele_draw']), promptPrefix: volatile('只给结论'), showInputButton: volatile(true) }))
+    .toEqual({ allowedTools: ['pele_draw'], promptPrefix: '只给结论', showInputButton: true })
+})
+
+it('showInputButton 仅在布尔 true 时开启，其它非法值安全回退 false', () => {
+  expect(readSettings({ showInputButton: true }).showInputButton).toBe(true)
+  expect(readSettings({ showInputButton: false }).showInputButton).toBe(false)
+  expect(readSettings({ showInputButton: 'true' }).showInputButton).toBe(false)
+  expect(readSettings({ showInputButton: 1 }).showInputButton).toBe(false)
+  expect(readSettings({ showInputButton: null }).showInputButton).toBe(false)
 })
 
 it('白名单在闸门里逐次生效：加入后放行，移除后立刻恢复拒绝', () => {

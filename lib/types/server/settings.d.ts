@@ -29,12 +29,14 @@ export declare function volatileField<T extends {
     };
 }>(schema: T): T;
 export declare const Config: z<any>;
-/** 解析后的配置：只保留执行期真正会用到的两个值。 */
+/** 解析后的配置：只保留执行期与界面真正会用到的值。 */
 export interface BtwSettings {
     /** 除 send_message 之外允许调用的工具名（已去重、去空、截断）。 */
     readonly allowedTools: readonly string[];
     /** 覆盖内置提示词的自定义指令；空串表示使用内置文案。 */
     readonly promptPrefix: string;
+    /** 是否在输入框右侧显示旁问快捷图标按钮，默认关闭。 */
+    readonly showInputButton: boolean;
 }
 /**
  * 把宿主交进来的 Config 收敛成执行期配置。

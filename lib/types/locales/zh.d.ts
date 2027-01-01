@@ -25,6 +25,10 @@ export declare const zh: {
     readonly "command.internalReplyConfirm": "确认发送当前会话的待确认 BTW 回传";
     readonly "command.internalRun": "BTW 气泡内部请求";
     readonly "command.label": "旁问";
+    readonly "composer.askButton": "旁问";
+    readonly "composer.modalHint": "基于发送时主会话已完成的内容回答，不影响主对话与当前草稿。";
+    readonly "composer.modalTitle": "发起旁问";
+    readonly "composer.questionPlaceholder": "输入你想了解的问题…";
     readonly "error.attachments": "旁问只接受文字，图片和文件仍保留在输入框中。";
     readonly "error.backend": "BTW 后端尚未启用，请检查插件配置。";
     readonly "error.bubbleCapacity": "当前会话的旁问气泡已达上限，请先关闭旧气泡；关闭失败的气泡可重试。";
@@ -105,6 +109,8 @@ export declare const zh: {
     readonly "settings.save": "保存";
     readonly "settings.saved": "已保存";
     readonly "settings.saving": "保存中…";
+    readonly "settings.showInputButtonHint": "默认关闭。开启后在输入框右侧显示旁问图标，点击时若已选中正文会自动带入引用；子代理会话中始终隐藏。";
+    readonly "settings.showInputButtonLabel": "在输入框显示快捷按钮";
     readonly "settings.title": "旁问配置";
     readonly "settings.unavailable": "设置服务不可用，当前只能查看。";
     readonly "status.answering": "正在回答…";

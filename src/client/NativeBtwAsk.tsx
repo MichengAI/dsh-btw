@@ -24,7 +24,7 @@ export function registerAskHandler(sessionId: string, handler: OpenAskHandler): 
 /**
  * 触发指定会话打开旁问弹窗。
  */
-export function triggerAskModal(sessionId: string, text: string): boolean {
+export function triggerAskModal(sessionId: string, text = ''): boolean {
   const set = askHandlers.get(sessionId)
   if (!set || set.size === 0) return false
   set.forEach(h => {

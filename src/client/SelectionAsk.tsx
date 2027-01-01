@@ -48,9 +48,10 @@ export function SelectionAsk(props: {
     previousFocus.current?.focus({ preventScroll: true })
   }
 
-  // 支持外部原生选区交互主动唤起旁问弹窗
+  // 支持外部原生选区交互与输入框快捷按钮主动唤起旁问弹窗（空引用表示直接旁问）
   useEffect(() => {
     return registerAskHandler(sessionId, reference => {
+      previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       setQuestion('')
       setError('')
       setDraft({
@@ -170,13 +171,16 @@ export function SelectionAsk(props: {
     }
   }, [draft])
 
+  const hasReference = draft !== undefined && draft.reference.length > 0
+  const referenceTooLong = hasReference && draft.reference.length > MAX_REFERENCE_LENGTH
+
   const send = async (value: string) => {
-    if (!draft || submitting.current || !value.trim() || draft.reference.length > MAX_REFERENCE_LENGTH) return
+    if (!draft || submitting.current || !value.trim() || referenceTooLong) return
     submitting.current = true
     setBusy(true)
     setError('')
     try {
-      await store.ask(sessionId, value.trim(), draft.reference)
+      await store.ask(sessionId, value.trim(), hasReference ? draft.reference : undefined)
       if (mounted.current) { setDraft(undefined); previousFocus.current?.focus({ preventScroll: true }) }
     } catch (issue) {
       if (mounted.current) setError(issue instanceof Error ? issue.message : String(issue))
@@ -240,7 +244,7 @@ export function SelectionAsk(props: {
         <Modal
           open={draft.form}
           onClose={dismiss}
-          title={t('selection.ask')}
+          title={hasReference ? t('selection.ask') : t('composer.modalTitle')}
           closeLabel={t('selection.cancel')}
           className="btw-selection-dialog btw-selection-modal"
           footer={
@@ -248,16 +252,18 @@ export function SelectionAsk(props: {
               <Button variant="outline" disabled={busy} onClick={dismiss}>
                 {t('selection.cancel')}
               </Button>
-              <Button
-                variant="outline"
-                disabled={busy || draft.reference.length > MAX_REFERENCE_LENGTH}
-                onClick={() => { void send(t('selection.explain')) }}
-              >
-                {t('selection.explain')}
-              </Button>
+              {hasReference && (
+                <Button
+                  variant="outline"
+                  disabled={busy || referenceTooLong}
+                  onClick={() => { void send(t('selection.explain')) }}
+                >
+                  {t('selection.explain')}
+                </Button>
+              )}
               <Button
                 variant="primary"
-                disabled={busy || !question.trim() || draft.reference.length > MAX_REFERENCE_LENGTH}
+                disabled={busy || !question.trim() || referenceTooLong}
                 onClick={() => { void send(question) }}
               >
                 {t('selection.send')}
@@ -266,20 +272,22 @@ export function SelectionAsk(props: {
           }
         >
           <form onSubmit={event => { event.preventDefault(); void send(question) }}>
-            <details className="btw-reference">
-              <summary>
-                <span className="btw-reference-tag">{t('quote.source')}</span> {t('selection.reference')} · {draft.reference.length}
-                <span className="btw-reference-preview">{draft.reference.slice(0, 120)}{draft.reference.length > 120 ? '…' : ''}</span>
-              </summary>
-              <blockquote>{draft.reference}</blockquote>
-            </details>
+            {hasReference && (
+              <details className="btw-reference">
+                <summary>
+                  <span className="btw-reference-tag">{t('quote.source')}</span> {t('selection.reference')} · {draft.reference.length}
+                  <span className="btw-reference-preview">{draft.reference.slice(0, 120)}{draft.reference.length > 120 ? '…' : ''}</span>
+                </summary>
+                <blockquote>{draft.reference}</blockquote>
+              </details>
+            )}
             <label className="btw-selection-label">
               <span>{t('selection.question')}</span>
               <textarea
                 value={question}
                 disabled={busy}
                 maxLength={MAX_QUESTION_LENGTH}
-                placeholder={t('selection.questionPlaceholder')}
+                placeholder={hasReference ? t('selection.questionPlaceholder') : t('composer.questionPlaceholder')}
                 autoFocus
                 onChange={event => setQuestion(event.target.value)}
                 onKeyDown={event => {
@@ -290,8 +298,8 @@ export function SelectionAsk(props: {
                 }}
               />
             </label>
-            <p className="btw-selection-hint">{t('selection.context')}</p>
-            {draft.reference.length > MAX_REFERENCE_LENGTH && <p className="btw-error" role="alert">{t('error.reference')}</p>}
+            <p className="btw-selection-hint">{hasReference ? t('selection.context') : t('composer.modalHint')}</p>
+            {referenceTooLong && <p className="btw-error" role="alert">{t('error.reference')}</p>}
             {error && <p className="btw-error" role="alert">{error}</p>}
           </form>
         </Modal>
